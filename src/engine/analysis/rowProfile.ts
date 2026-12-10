@@ -13,8 +13,10 @@ import type { Rgba, RgbaImage } from '../core/types';
 export interface RowProfileOptions {
   /** Max per-channel difference from the row background still counted as background. */
   tolerance?: number;
-  /** Vertical ink runs at least this long (px) are treated as borders, not content. Default max(120, 0.3 * width). */
+  /** Vertical ink runs at least this long (px) may be borders. Default max(120, 0.3 * width). Infinity disables. */
   longRun?: number;
+  /** Only long runs at most this wide (px) count as borders; wider ones are solid content. Default max(6, 0.012 * width). */
+  maxBorderWidth?: number;
 }
 
 export interface RowProfile {
@@ -99,15 +101,38 @@ export function computeRowProfile(img: RgbaImage, opts: RowProfileOptions = {}):
     }
   }
 
-  // Remove long vertical runs (borders, scrollbars).
-  for (let x = 0; x < W; x++) {
-    let start = -1;
-    for (let y = 0; y <= H; y++) {
-      const on = y < H && flags[y * W + x] === 1;
-      if (on && start < 0) start = y;
-      if (!on && start >= 0) {
-        if (y - start >= longRun) for (let k = start; k < y; k++) flags[k * W + x] = 0;
-        start = -1;
+  // Remove thin long vertical runs (borders, scrollbars). Mark long runs first, then
+  // clear only horizontally narrow stretches of them so broad solid content survives.
+  if (Number.isFinite(longRun)) {
+    const maxBorder = opts.maxBorderWidth ?? Math.max(6, Math.round(0.012 * W));
+    const long = new Uint8Array(W * H);
+    let any = false;
+    for (let x = 0; x < W; x++) {
+      let start = -1;
+      for (let y = 0; y <= H; y++) {
+        const on = y < H && flags[y * W + x] === 1;
+        if (on && start < 0) start = y;
+        if (!on && start >= 0) {
+          if (y - start >= longRun) {
+            for (let k = start; k < y; k++) long[k * W + x] = 1;
+            any = true;
+          }
+          start = -1;
+        }
+      }
+    }
+    if (any) {
+      for (let y = 0; y < H; y++) {
+        const fo = y * W;
+        let start = -1;
+        for (let x = 0; x <= W; x++) {
+          const on = x < W && long[fo + x] === 1;
+          if (on && start < 0) start = x;
+          if (!on && start >= 0) {
+            if (x - start <= maxBorder) for (let k = start; k < x; k++) flags[fo + k] = 0;
+            start = -1;
+          }
+        }
       }
     }
   }

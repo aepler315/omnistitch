@@ -92,3 +92,20 @@ describe('review fixes', () => {
     for (const f of r.frames) expect(f.height).toBeLessThanOrEqual(1000);
   });
 });
+
+describe('review fixes, round 2', () => {
+  it('collapseWhitespace and the row profile keep tall solid objects', async () => {
+    const { collapseWhitespace, computeRowProfile } = await import('../src/engine');
+    const backend = new MemoryBackend();
+    const img = white(400, 600);
+    fillRect(img, { x: 150, y: 150, width: 100, height: 300 }, [0, 0, 0, 255]);
+    const prof = computeRowProfile(img);
+    expect(prof.blank[300]).toBe(0);
+    const r = await collapseWhitespace.run([backend.fromImage(img)], resolveParams(collapseWhitespace), ctxFor(backend));
+    const out = backend.pixelsOf(r.frames[0]);
+    expect(out.height).toBeGreaterThanOrEqual(300);
+    // Centre of the output is still the black rectangle.
+    const o = (Math.floor(out.height / 2) * out.width + 200) * 4;
+    expect(out.data[o]).toBe(0);
+  });
+});

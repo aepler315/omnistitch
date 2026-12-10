@@ -159,7 +159,8 @@ export const collapseWhitespace = defineTool<{ maxGap: number; direction: 'verti
   ],
   async run([frame], p, ctx) {
     const t = p.direction === 'horizontal';
-    const a = await analyzeFrame(frame, { ...ctx, useText: false }, t);
+    // Destructive: never treat any mark as a removable border here.
+    const a = await analyzeFrame(frame, { ...ctx, useText: false }, t, { longRun: Infinity });
     const pr = a.profile;
     const maxGap = p.maxGap > 0 ? p.maxGap : Math.max(8, Math.round(a.width * 0.03));
     // Only collapse runs of page background (not flat areas inside photos).
