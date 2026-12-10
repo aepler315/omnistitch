@@ -88,3 +88,39 @@ stands in for Vision / ML Kit. Outputs are written to `.test-output/`.
 
 The native module and the Skia backend type-check but have not been run on a
 device yet; that happens with the share-sheet work in step 3.
+
+## Providers and presets (step 2)
+
+```
+src/engine/providers.ts         ProviderProfile / ProviderLimits types
+src/engine/tools/provider.ts    fitProvider tool
+src/settings/                   built-in providers and presets, validation, SettingsStore
+src/app/                        Expo Router settings screens (home, providers, presets)
+src/ui/                         form components and the ParamSpec-driven step editor
+```
+
+**Providers** hold hard limits (max width/height/long side/megapixels, file
+size, total request size, image count, accepted formats, a stricter long side
+above N images) and soft limits ("what the model sees": the size the provider
+shrinks to anyway). Byte limits can be measured on base64 text, as most APIs do.
+Built-ins: Claude API, Claude app, OpenAI API, Gemini API, Claude on Bedrock,
+with limits from each provider's docs (checked 2026-12). Users can edit
+built-ins and restore them, and add their own.
+
+**`fitProvider`** (arity `all`) takes a provider id, or `default` for the
+user's default provider, resolved through `ToolContext.providers`. It stitches
+neighbouring images when there are more than the provider takes, splits any
+total byte budget across the images, resizes to the recommended or maximum
+size, and encodes as PNG, switching to JPEG only when PNG is too big.
+
+**Presets** are `SavedPreset`s (pipeline steps plus name and description).
+`validatePreset` reports unknown tools, bad params, missing providers and
+output steps that are not last. The share preset (`sharePresetId`) is what the
+share sheet runs; the default is "Square for my LLM": shrink empty space,
+squarify, fit to the default provider.
+
+**Storage**: `SettingsStore` keeps one JSON document (`settings.json` in the
+app's documents folder, written atomically). `normalizeSettings` repairs
+whatever it loads: corrupt or old files fall back to defaults, new built-ins
+are added, dangling defaults are fixed. Run a preset with
+`runPipeline(store.sharePreset().steps, frames, { backend, ...store.runOptions() })`.

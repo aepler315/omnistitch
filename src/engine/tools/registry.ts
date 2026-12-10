@@ -1,4 +1,5 @@
 import { compress, fitLimits } from './compress';
+import { fitProvider } from './provider';
 import { collapseWhitespace, crop, resize, trim } from './size';
 import { slice } from './slice';
 import { squarify } from './squarify';
@@ -30,7 +31,7 @@ export class ToolRegistry {
   }
 }
 
-export const builtinTools: Tool<any>[] = [squarify, stitch, slice, collapseWhitespace, trim, resize, crop, compress, fitLimits];
+export const builtinTools: Tool<any>[] = [squarify, stitch, slice, collapseWhitespace, trim, resize, crop, compress, fitLimits, fitProvider];
 
 export function createDefaultRegistry(): ToolRegistry {
   const r = new ToolRegistry();

@@ -1,7 +1,9 @@
 import type { Backend } from '../backends/backend';
 import type { Frame } from '../core/types';
+import type { ProviderResolver } from '../providers';
 
-export type ParamType = 'number' | 'integer' | 'boolean' | 'enum' | 'color' | 'string';
+/** 'provider' holds a provider id, or 'default' for the user's default provider. */
+export type ParamType = 'number' | 'integer' | 'boolean' | 'enum' | 'color' | 'string' | 'provider';
 
 /** Describes a tool parameter so the settings UI can render an editor for it. */
 export interface ParamSpec {
@@ -32,6 +34,8 @@ export interface ToolContext {
   /** Width pixels are downscaled to for analysis (rows stay exact). */
   analysisWidth: number;
   log?: (msg: string) => void;
+  /** Looks up provider profiles by id ('default' = the user's default). Needed by fitProvider. */
+  providers?: ProviderResolver;
 }
 
 export interface Tool<P extends Record<string, unknown> = Record<string, any>> {
@@ -70,6 +74,9 @@ export function resolveParams<P extends Record<string, unknown>>(tool: Tool<P>, 
         break;
       case 'enum':
         if (!spec.options?.some((o) => o.value === v)) v = spec.default;
+        break;
+      case 'provider':
+        v = typeof v === 'string' && v.trim() ? v.trim() : String(spec.default);
         break;
       default:
         v = String(v);
