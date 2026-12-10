@@ -1,0 +1,90 @@
+# OmniStitch image engine
+
+Everything runs on the device. No LLM or network calls.
+
+## Layers
+
+```
+src/engine/            pure TypeScript, platform independent, unit tested in Node
+  core/                types, colours, composition plans, in-memory raster ops
+  analysis/            row profile (blank-row detection), text guard (OCR), cut selection
+  layout/              column packing (slices), justified rows/columns (photos)
+  tools/               the tools, plus the registry
+  pipeline.ts          presets = ordered tool steps
+  backends/            Backend interface + in-memory backend (tests / Node)
+src/platform/deviceBackend.ts   Skia + native OCR backend used in the app
+modules/omnistitch-text/        Expo native module: Apple Vision (iOS), ML Kit (Android)
+```
+
+Tools never touch platform APIs. They ask the `Backend` for pixels (downscaled
+horizontally for analysis, rows stay exact), produce a declarative
+`CompositionPlan` (blits + fills), and the backend executes it (Skia on device,
+TypeScript in tests). This keeps heavy pixel work native on the phone.
+
+## How a "smart" cut is chosen
+
+1. **Row profile.** Each row's background colour is estimated (majority vote),
+   then every pixel that differs from it counts as content. Long vertical runs
+   (card borders, scrollbars) are ignored. Works on dark mode, coloured cards
+   and vertical gradients.
+2. **Text guard.** Apple Vision / ML Kit return text line boxes (processed in
+   overlapping tiles so small text on very tall screenshots stays readable).
+   Rows inside a line box, plus a small margin, can never be cut.
+3. **Candidates.** Gaps between content (best), seams between consecutive
+   screenshots (free), and only if needed the least busy non-text row in a
+   region (for example through a photo). Cutting through text is a last resort
+   with a huge cost, reported in the frame notes.
+4. **Selection.** Dynamic programming picks cuts that balance segment heights
+   against cut quality. `squarify` tries 1 to N columns and keeps the layout
+   closest to the target aspect.
+
+If OCR isn't available (Expo Go, web), the engine still works from the row
+profile alone. The sample tests show that is enough for ordinary pages, and OCR
+covers text over pictures and gradients.
+
+## Tools
+
+| id | what it does |
+| --- | --- |
+| `squarify` | Slice tall (or wide) screenshots at safe spots and pack slices side by side, near square. Consecutive same-width screenshots become one strip. |
+| `stitch` | Combine several images, order kept, near square (justified rows/columns, grid, one row, one column). Never upscales by default. |
+| `slice` | Split into separate images by count, max height, or max height/width. |
+| `collapseWhitespace` | Shorten large empty gaps of page background. |
+| `trim` | Remove plain borders. |
+| `resize` | Fit width/height/long side/megapixel limits. |
+| `crop` | Keep a rectangle (px or %). |
+| `compress` | Encode JPEG/PNG/WebP under a byte budget (quality search, then downscale). |
+| `fitLimits` | Resize + compress to provider limits (step 2 builds providers on this). |
+
+## Adding a tool
+
+```ts
+export const myTool = defineTool<{ amount: number }>({
+  id: 'myTool',
+  name: 'My tool',
+  description: 'Shown in the preset editor.',
+  category: 'smart',
+  arity: 'each',            // or 'all' to receive every image at once
+  params: [{ key: 'amount', label: 'Amount', type: 'number', default: 1, min: 0, max: 10 }],
+  async run([frame], params, ctx) {
+    const { image } = await ctx.backend.readPixels(frame, { maxWidth: ctx.analysisWidth });
+    // ...analyse, build a CompositionPlan...
+    return { frames: [await ctx.backend.render(plan, [frame])], report: {} };
+  },
+});
+```
+
+Register it in `tools/registry.ts`. The `params` specs drive the settings UI,
+and presets reference tools by id.
+
+## Tests
+
+`npm test` runs unit tests and end-to-end tests on rendered sample screenshots
+in `test/fixtures/screens` (chat, article, settings with card borders, dense
+dark-mode text, text over gradients, a 2x article, and a wide timeline).
+Ground-truth text boxes are captured from the DOM when the samples are
+rendered (`npm run samples`, needs Chrome), and a fake OCR built from them
+stands in for Vision / ML Kit. Outputs are written to `.test-output/`.
+
+The native module and the Skia backend type-check but have not been run on a
+device yet; that happens with the share-sheet work in step 3.
