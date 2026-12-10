@@ -60,14 +60,16 @@ export const stitch = defineTool<StitchParams>({
     const rowsLayouts = (count: number[]) => {
       for (const r of count) {
         const groups = linearPartition(sizes.map((s) => s.width / s.height), r);
-        consider(justifiedRows(sizes, groups, opts).plan, `rows:${r}`);
+        const res = justifiedRows(sizes, groups, opts);
+        if (res.feasible) consider(res.plan, `rows:${r}`);
       }
     };
     const colsLayouts = (count: number[]) => {
       const tSizes = sizes.map((s) => ({ width: s.height, height: s.width }));
       for (const c of count) {
         const groups = linearPartition(tSizes.map((s) => s.width / s.height), c);
-        consider(transposePlan(justifiedRows(tSizes, groups, opts).plan), `columns:${c}`);
+        const res = justifiedRows(tSizes, groups, opts);
+        if (res.feasible) consider(transposePlan(res.plan), `columns:${c}`);
       }
     };
     const all = Array.from({ length: n }, (_, i) => i + 1);
@@ -92,6 +94,7 @@ export const stitch = defineTool<StitchParams>({
         for (let cols = 1; cols <= n; cols++) consider(gridPlan(sizes, cols, opts), `grid:${cols}`);
         break;
     }
+    if (candidates.length === 0) throw new Error('stitch: no feasible layout (try a smaller gap)');
     candidates.sort((a, b) => a.score - b.score);
     const best = candidates[0];
     const out = await ctx.backend.render(best.plan, inputs);
@@ -113,10 +116,12 @@ function gridPlan(
     w: cols * cw + (cols - 1) * o.gutter + 2 * o.margin,
     h: rows * ch + (rows - 1) * o.gutter + 2 * o.margin,
   });
-  const t = total(cellW, cellH);
-  const k = Math.min(1, o.maxSide / Math.max(t.w, t.h));
-  cellW = Math.floor(cellW * k);
-  cellH = Math.floor(cellH * k);
+  // Gutters and margins don't shrink with the cells, so scale only the cell area.
+  const fixedW = (cols - 1) * o.gutter + 2 * o.margin;
+  const fixedH = (rows - 1) * o.gutter + 2 * o.margin;
+  const k = Math.min(1, (o.maxSide - fixedW) / (cols * cellW), (o.maxSide - fixedH) / (rows * cellH));
+  cellW = Math.max(1, Math.floor(cellW * k));
+  cellH = Math.max(1, Math.floor(cellH * k));
   const size = total(cellW, cellH);
   const blits = sizes.map((z, i) => {
     const s = Math.min(cellW / z.width, cellH / z.height, o.allowUpscale ? Infinity : 1);

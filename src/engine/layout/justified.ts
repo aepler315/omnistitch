@@ -48,6 +48,8 @@ export interface JustifiedResult {
   plan: CompositionPlan;
   rows: number[][];
   aspect: number;
+  /** False when some image would get less than 1px (gutters wider than the row allows). */
+  feasible: boolean;
 }
 
 /**
@@ -102,5 +104,6 @@ export function justifiedRows(
   });
   const width = Wc + 2 * o.margin;
   const height = y + o.margin;
-  return { plan: { width, height, background: o.background, fills: [], blits }, rows, aspect: width / height };
+  const feasible = blits.every((b) => b.dst.width >= 1 && b.dst.height >= 1);
+  return { plan: { width, height, background: o.background, fills: [], blits }, rows, aspect: width / height, feasible };
 }

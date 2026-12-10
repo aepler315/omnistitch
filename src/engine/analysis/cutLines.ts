@@ -40,8 +40,6 @@ export interface CutAnalysisOptions extends TextGuardOptions {
   boundaries?: number[];
   /** OCR lines in strip coordinates. */
   textLines?: TextLine[];
-  /** Width of the frame the OCR boxes refer to (when the profile was downscaled). */
-  frameWidth?: number;
 }
 
 export function analyzeCuts(profile: RowProfile, opts: CutAnalysisOptions = {}): CutAnalysis {
@@ -49,7 +47,7 @@ export function analyzeCuts(profile: RowProfile, opts: CutAnalysisOptions = {}):
   const W = profile.width;
   const minGap = opts.minGap ?? Math.max(2, Math.round(0.004 * W));
   const goodGap = opts.goodGap ?? Math.max(6, Math.round(0.012 * W));
-  const textRows = textMask(opts.textLines ?? [], H, opts.frameWidth ?? W, opts);
+  const textRows = textMask(opts.textLines ?? [], H, opts);
   const candidates: CutCandidate[] = [];
   const taken = new Uint8Array(H + 1);
 
@@ -85,6 +83,13 @@ export function analyzeCuts(profile: RowProfile, opts: CutAnalysisOptions = {}):
     if (best > 0 && best < H && !taken[best]) {
       candidates.push({ y: best, cost, kind: 'gap', gapSize: len });
       taken[best] = 1;
+    }
+    // Long empty stretches may need several cuts (e.g. max-height slicing): add evenly spaced extras.
+    const spacing = Math.max(8, Math.round(0.02 * W));
+    for (let y = run.start + spacing; y < run.end - spacing; y += spacing) {
+      if (Math.abs(y - best) < spacing || taken[y] || y <= 0 || y >= H) continue;
+      candidates.push({ y, cost: cost + 0.02, kind: 'gap', gapSize: len });
+      taken[y] = 1;
     }
   }
 

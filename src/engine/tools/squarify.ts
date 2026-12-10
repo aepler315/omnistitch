@@ -73,7 +73,6 @@ export const squarify = defineTool<SquarifyParams>({
     const analysis = analyzeCuts(profile, {
       boundaries: pieces.slice(1).map((pc) => pc.offset),
       textLines: lines,
-      frameWidth: W,
     });
 
     const gutter = p.gutter >= 0 ? p.gutter : Math.max(6, Math.round(W * 0.02));

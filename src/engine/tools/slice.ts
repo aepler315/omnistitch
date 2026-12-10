@@ -50,7 +50,7 @@ export const slice = defineTool<SliceParams>({
   async run([frame], p, ctx) {
     const transposed = p.direction === 'horizontal';
     const a = await analyzeFrame(frame, ctx, transposed);
-    const analysis = analyzeCuts(a.profile, { textLines: a.textLines, frameWidth: a.width });
+    const analysis = analyzeCuts(a.profile, { textLines: a.textLines });
     const maxH = p.mode === 'maxHeight' ? p.maxHeight : p.mode === 'maxAspect' ? Math.round(p.maxAspect * a.width) : 0;
     const choice = p.mode === 'count' ? chooseCuts(analysis, p.count) : chooseCutsForMaxHeight(analysis, maxH);
     if (!choice) throw new Error('slice: could not find a valid set of cuts');

@@ -7,8 +7,14 @@ import type { TextLine } from '../core/types';
 export interface TextGuardOptions {
   /** Extra margin above/below each line, as a fraction of the line height. */
   padRatio?: number;
-  /** Boxes taller than this fraction of the image width are ignored (OCR noise on photos). */
-  maxLineHeightRatio?: number;
+}
+
+/**
+ * Drop OCR boxes that can't be a line of text (huge boxes on photos). Must be
+ * applied in the frame's own orientation, before any transposition.
+ */
+export function filterTextNoise(lines: TextLine[], frameWidth: number, maxRatio = 0.25): TextLine[] {
+  return lines.filter((l) => l.box.height > 0 && l.box.height <= maxRatio * frameWidth);
 }
 
 /**
@@ -18,18 +24,18 @@ export interface TextGuardOptions {
 export function textMask(
   lines: TextLine[],
   height: number,
-  width: number,
   opts: TextGuardOptions = {},
   into?: Uint8Array,
   offsetY = 0,
 ): Uint8Array {
   const mask = into ?? new Uint8Array(height);
   const padRatio = opts.padRatio ?? 0.12;
-  const maxH = (opts.maxLineHeightRatio ?? 0.25) * width;
   for (const line of lines) {
     const h = line.box.height;
-    if (h <= 0 || h > maxH) continue;
-    const pad = Math.max(1, Math.round(h * padRatio));
+    if (h <= 0) continue;
+    // Pad by the text's own line height. In transposed (wide-image) analysis the box is
+    // rotated, so the line height is the smaller side, not box.height.
+    const pad = Math.max(1, Math.round(Math.min(h, line.box.width) * padRatio));
     const y0 = Math.max(0, Math.floor(offsetY + line.box.y - pad));
     const y1 = Math.min(mask.length, Math.ceil(offsetY + line.box.y + h + pad));
     for (let y = y0; y < y1; y++) mask[y] = 1;

@@ -38,6 +38,14 @@ export async function runPipeline(steps: PipelineStep[], inputs: Frame[], o: Run
   const ctx: ToolContext = { backend: o.backend, useText: o.useText ?? true, analysisWidth: o.analysisWidth ?? 720, log: o.log };
   let frames = inputs;
   const reports: StepReport[] = [];
+  // Caller-owned inputs are never released; intermediates the pipeline made are,
+  // as soon as no later step can see them.
+  const callerOwned = new Set(inputs.map((f) => f.id));
+  const releaseDropped = (prev: Frame[], next: Frame[]) => {
+    if (!o.backend.release) return;
+    const kept = new Set(next.map((f) => f.id));
+    for (const f of prev) if (!callerOwned.has(f.id) && !kept.has(f.id)) o.backend.release(f);
+  };
   for (const step of steps) {
     if (step.enabled === false) continue;
     const tool = registry.get(step.tool);
@@ -46,6 +54,7 @@ export async function runPipeline(steps: PipelineStep[], inputs: Frame[], o: Run
     const stepReports: Record<string, unknown>[] = [];
     if (tool.arity === 'all') {
       const r = await tool.run(frames, params, ctx);
+      releaseDropped(frames, r.frames);
       frames = r.frames;
       if (r.report) stepReports.push(r.report);
     } else {
@@ -55,6 +64,7 @@ export async function runPipeline(steps: PipelineStep[], inputs: Frame[], o: Run
         next.push(...r.frames);
         if (r.report) stepReports.push(r.report);
       }
+      releaseDropped(frames, next);
       frames = next;
     }
     reports.push({ tool: tool.id, ms: Date.now() - t0, reports: stepReports });

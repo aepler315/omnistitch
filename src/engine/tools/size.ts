@@ -116,8 +116,10 @@ export const trim = defineTool<{ padding: number }>({
   params: [{ key: 'padding', label: 'Keep padding', type: 'integer', default: 8, min: 0, max: 500, unit: 'px' }],
   async run([frame], p, ctx) {
     const noText = { ...ctx, useText: false };
-    const rows = (await analyzeFrame(frame, noText, false)).profile;
-    const cols = (await analyzeFrame(frame, noText, true)).profile;
+    // Keep every mark: border-line removal would erase short content in the transposed pass.
+    const keepAll = { longRun: Infinity };
+    const rows = (await analyzeFrame(frame, noText, false, keepAll)).profile;
+    const cols = (await analyzeFrame(frame, noText, true, keepAll)).profile;
     const lead = (pr: typeof rows) => {
       let i = 0;
       while (i < pr.height && pr.blank[i] && pr.bg[i] === pr.bg[0]) i++;
@@ -131,8 +133,13 @@ export const trim = defineTool<{ padding: number }>({
     const top = lead(rows);
     if (top >= frame.height) return { frames: [frame], report: { empty: true } };
     const bottom = tail(rows);
-    const left = lead(cols);
-    const right = tail(cols);
+    let left = lead(cols);
+    let right = tail(cols);
+    if (left >= frame.width) {
+      // Columns look empty (e.g. content too faint after downscaling): keep full width.
+      left = 0;
+      right = 0;
+    }
     const x = Math.max(0, left - p.padding);
     const y = Math.max(0, top - p.padding);
     const r = { x, y, width: Math.min(frame.width, frame.width - right + p.padding) - x, height: Math.min(frame.height, frame.height - bottom + p.padding) - y };

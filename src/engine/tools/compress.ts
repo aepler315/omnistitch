@@ -53,11 +53,15 @@ export async function compressFrame(
     }
     if (best) return { frame: current, encoded: best, attempts };
     if (!o.allowDownscale) throw new Error(`Cannot compress below ${o.maxBytes} bytes without downscaling`);
+    const currentScale = current.width / frame.width;
+    if (currentScale <= o.minScale + 1e-9) throw new Error(`Cannot reach ${o.maxBytes} bytes above minimum scale ${o.minScale}`);
     const ratio = Math.sqrt(o.maxBytes / first.bytes.length) * 0.95;
-    const scale = Math.max(ratio, 0.5) * (current.width / frame.width);
-    if (scale < o.minScale) throw new Error(`Cannot reach ${o.maxBytes} bytes above minimum scale ${o.minScale}`);
+    // Never jump below the smallest allowed size; try it before giving up.
+    const scale = Math.max(o.minScale, Math.max(ratio, 0.5) * currentScale);
     const size = fitSize(frame.width, frame.height, { scale });
-    current = await resizeFrame(backend, frame, size.width, size.height);
+    const next = await resizeFrame(backend, frame, size.width, size.height);
+    if (current !== frame) backend.release?.(current);
+    current = next;
     first = await enc(current, o.quality);
     if (first.bytes.length <= o.maxBytes) return { frame: current, encoded: first, attempts };
   }
