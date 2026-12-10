@@ -109,3 +109,17 @@ describe('review fixes, round 2', () => {
     expect(out.data[o]).toBe(0);
   });
 });
+
+describe('review fixes, round 3', () => {
+  it('fitLimits releases its internal resize when compression replaces it', async () => {
+    const { fitLimits } = await import('../src/engine');
+    const backend = new MemoryBackend();
+    backend.encode = async (f, format) => ({ format, bytes: new Uint8Array(f.width * f.height) });
+    const release = vi.spyOn(backend, 'release');
+    const input = backend.fromImage(white(100, 100));
+    const r = await fitLimits.run([input], resolveParams(fitLimits, { maxWidth: 80, format: 'png', maxBytes: 2000 }), ctxFor(backend));
+    const released = release.mock.calls.map((c) => c[0]);
+    expect(released.some((f) => f.width === 80)).toBe(true);
+    expect(released.every((f) => f.id !== input.id && f.id !== r.frames[0].id)).toBe(true);
+  });
+});
