@@ -123,6 +123,8 @@ export class SettingsStore {
   private listeners = new Set<Listener>();
   private writing: Promise<void> = Promise.resolve();
   loaded = false;
+  /** Set when the last save failed (e.g. storage full); cleared by the next successful save. */
+  saveError: Error | null = null;
 
   constructor(private storage: SettingsStorage) {}
 
@@ -147,9 +149,10 @@ export class SettingsStore {
     return () => this.listeners.delete(fn);
   };
 
-  /** Wait for pending writes (tests, and before the share extension exits). */
-  flush(): Promise<void> {
-    return this.writing;
+  /** Wait for pending writes (tests, and before the share extension exits). Rejects if the last save failed. */
+  async flush(): Promise<void> {
+    await this.writing;
+    if (this.saveError) throw this.saveError;
   }
 
   private emit() {
@@ -160,7 +163,20 @@ export class SettingsStore {
     this.state = normalizeSettings(next);
     this.emit();
     const data = JSON.stringify(this.state);
-    this.writing = this.writing.then(() => this.storage.write(data)).catch(() => undefined);
+    // Each write runs after the previous one, even if that one failed.
+    this.writing = this.writing.then(async () => {
+      const hadError = !!this.saveError;
+      try {
+        await this.storage.write(data);
+        this.saveError = null;
+      } catch (e) {
+        this.saveError = e instanceof Error ? e : new Error(String(e));
+      }
+      if (hadError !== !!this.saveError) {
+        this.state = { ...this.state }; // New snapshot so React subscribers re-render.
+        this.emit();
+      }
+    });
   }
 
   // Providers

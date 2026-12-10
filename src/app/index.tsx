@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { ScrollView } from 'react-native';
-import { Row, screen, Section, Toggle } from '../ui/components';
+import { Notice, Row, screen, Section, Toggle } from '../ui/components';
 import { useSettings } from '../settings/SettingsContext';
 
 export default function Home() {
@@ -9,6 +9,7 @@ export default function Home() {
   const share = store.sharePreset();
   return (
     <ScrollView style={screen.scroll} contentContainerStyle={screen.content}>
+      {store.saveError ? <Notice level="error">Couldn’t save settings: {store.saveError.message}. Changes will be lost when the app closes.</Notice> : null}
       <Section title="When you share images" footer="Share screenshots or photos to OmniStitch and it runs this preset.">
         <Row label="Share preset" detail={share?.name} onPress={() => router.push('/presets')} />
         <Row label="Default provider" detail={provider?.name} onPress={() => router.push('/providers')} last />

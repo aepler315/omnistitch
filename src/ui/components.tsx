@@ -87,8 +87,8 @@ export function NumberField({ value, onChange, unit, decimals, placeholder }: { 
   );
 }
 
-export function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
-  return <Switch value={value} onValueChange={onChange} />;
+export function Toggle({ value, onChange, disabled }: { value: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return <Switch value={value} onValueChange={onChange} disabled={disabled} />;
 }
 
 /** Pick one (or several, with `multi`) from a short list. */

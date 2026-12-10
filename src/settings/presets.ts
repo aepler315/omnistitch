@@ -4,6 +4,7 @@
  */
 import type { PipelineStep, Preset } from '../engine/pipeline';
 import type { ProviderProfile } from '../engine/providers';
+import { parseColor } from '../engine/core/color';
 import { acceptedFormats } from '../engine/providers';
 import { resolveParams } from '../engine/tools/types';
 import type { ToolRegistry } from '../engine/tools/registry';
@@ -79,6 +80,16 @@ export function validatePreset(
       return;
     }
     for (const spec of tool.params) {
+      if (spec.type === 'color') {
+        const v = String(params[spec.key]);
+        if (v === 'auto' && spec.default === 'auto') continue;
+        try {
+          parseColor(v);
+        } catch {
+          issues.push({ level: 'error', step: i, message: `${tool.name}: “${v}” is not a colour. Use a hex code like #FFFFFF${spec.default === 'auto' ? ' or auto' : ''}.` });
+        }
+        continue;
+      }
       if (spec.type !== 'provider') continue;
       const p = resolveProvider(String(params[spec.key]));
       if (!p) {

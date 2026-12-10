@@ -17,7 +17,8 @@ export default function PresetEditor() {
   );
   const [open, setOpen] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
-  const [useForShare, setUseForShare] = useState(settings.sharePresetId === draft.id);
+  const isSharePreset = settings.sharePresetId === draft.id;
+  const [useForShare, setUseForShare] = useState(isSharePreset);
   const builtin = builtinPresets.find((b) => b.id === draft.id);
   // Cheap; recomputed every render so it follows provider edits too.
   const issues = validatePreset(draft, registry, store.resolveProvider);
@@ -51,8 +52,8 @@ export default function PresetEditor() {
         </Field>
         <Row
           label="Use when sharing"
-          detail={draft.id === SHARE_PRESET_ID ? 'The built-in share preset.' : undefined}
-          right={<Toggle value={useForShare} onChange={setUseForShare} />}
+          detail={isSharePreset ? 'Sharing always runs one preset. To change it, turn this on for another preset.' : draft.id === SHARE_PRESET_ID ? 'The built-in share preset.' : undefined}
+          right={<Toggle value={useForShare} onChange={setUseForShare} disabled={isSharePreset} />}
           last
         />
       </Section>

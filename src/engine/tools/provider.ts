@@ -112,42 +112,53 @@ export const fitProvider = defineTool<FitProviderParams>({
       format = 'auto';
     }
 
-    // 1. Too many images: stitch neighbours together, keeping order.
     let frames = inputs;
+    // Frames this tool made. Inputs belong to the pipeline and are never released here.
     const made = new Map<string, Frame>();
-    if (l.maxImages && frames.length > l.maxImages) {
-      if (p.tooMany === 'stitch') {
-        const groups = linearPartition(frames.map(() => 1), l.maxImages);
-        const stitchParams = resolveParams(stitch, {});
-        const next: Frame[] = [];
-        for (const g of groups) {
-          if (g.length === 1) next.push(frames[g[0]]);
-          else {
-            const out = (await stitch.run(g.map((i) => frames[i]), stitchParams, ctx)).frames[0];
-            made.set(out.id, out);
-            next.push(out);
-          }
-        }
-        warnings.push(`Stitched ${frames.length} images into ${next.length} (${provider.name} takes ${l.maxImages}).`);
-        frames = next;
-      } else warnings.push(`${frames.length} images, but ${provider.name} takes ${l.maxImages}.`);
-    }
-
-    // 2. Shrink and encode each image.
-    const { limits, maxFileBytes } = providerTargets(provider, frames.length, p.size);
+    const inputIds = new Set(inputs.map((f) => f.id));
+    const own = (f: Frame) => {
+      if (!inputIds.has(f.id)) made.set(f.id, f);
+    };
     const out: Frame[] = [];
     const images: Record<string, unknown>[] = [];
-    for (const f of frames) {
-      const size = fitSize(f.width, f.height, limits);
-      const resized = await resizeFrame(ctx.backend, f, size.width, size.height);
-      if (resized !== f) made.set(resized.id, resized);
-      const r = await encodeUnder(ctx, resized, format, allowed, p.quality, maxFileBytes);
-      r.frame.meta = { ...r.frame.meta, encoded: r.encoded };
-      made.set(r.frame.id, r.frame);
-      out.push(r.frame);
-      images.push({ width: r.frame.width, height: r.frame.height, bytes: r.encoded.bytes.length, format: r.encoded.format, quality: r.encoded.quality });
+    let limits: SizeLimits = {};
+    let maxFileBytes = 0;
+    try {
+      // 1. Too many images: stitch neighbours together, keeping order.
+      if (l.maxImages && frames.length > l.maxImages) {
+        if (p.tooMany === 'stitch') {
+          const groups = linearPartition(frames.map(() => 1), l.maxImages);
+          const stitchParams = resolveParams(stitch, {});
+          const next: Frame[] = [];
+          for (const g of groups) {
+            if (g.length === 1) next.push(frames[g[0]]);
+            else {
+              const merged = (await stitch.run(g.map((i) => frames[i]), stitchParams, ctx)).frames[0];
+              own(merged);
+              next.push(merged);
+            }
+          }
+          warnings.push(`Stitched ${frames.length} images into ${next.length} (${provider.name} takes ${l.maxImages}).`);
+          frames = next;
+        } else warnings.push(`${frames.length} images, but ${provider.name} takes ${l.maxImages}.`);
+      }
+
+      // 2. Shrink and encode each image.
+      ({ limits, maxFileBytes } = providerTargets(provider, frames.length, p.size));
+      for (const f of frames) {
+        const size = fitSize(f.width, f.height, limits);
+        const resized = await resizeFrame(ctx.backend, f, size.width, size.height);
+        own(resized);
+        const r = await encodeUnder(ctx, resized, format, allowed, p.quality, maxFileBytes);
+        r.frame.meta = { ...r.frame.meta, encoded: r.encoded };
+        own(r.frame);
+        out.push(r.frame);
+        images.push({ width: r.frame.width, height: r.frame.height, bytes: r.encoded.bytes.length, format: r.encoded.format, quality: r.encoded.quality });
+      }
+    } catch (e) {
+      for (const f of made.values()) ctx.backend.release?.(f);
+      throw e;
     }
-    // Release only intermediates this tool made and dropped; inputs belong to the pipeline.
     const kept = new Set(out.map((f) => f.id));
     for (const [id, f] of made) if (!kept.has(id)) ctx.backend.release?.(f);
     if (warnings.length) for (const f of out) f.meta.notes = [...(f.meta.notes ?? []), ...warnings];

@@ -83,6 +83,26 @@ describe('SettingsStore', () => {
     expect(b.sharePreset().id).toBe('stitch-for-llm');
   });
 
+  it('reports a failed save, keeps saving later changes, and clears the error once one works', async () => {
+    const storage = memoryStorage();
+    let fail = true;
+    const write = storage.write;
+    storage.write = async (d) => {
+      if (fail) throw new Error('disk full');
+      return write(d);
+    };
+    const store = new SettingsStore(storage);
+    await store.load();
+    store.setUseText(false);
+    await expect(store.flush()).rejects.toThrow('disk full');
+    expect(store.saveError?.message).toBe('disk full');
+    fail = false;
+    store.setUseText(true);
+    await store.flush();
+    expect(store.saveError).toBeNull();
+    expect(JSON.parse(storage.data!).useText).toBe(true);
+  });
+
   it('survives a corrupt settings file', async () => {
     const store = new SettingsStore(memoryStorage('{not json'));
     expect(await store.load()).toEqual(defaultSettings());
@@ -150,6 +170,15 @@ describe('presets', () => {
       ['error', 2],
       ['warning', 2],
     ]);
+  });
+
+  it('rejects colours the engine cannot parse, but allows auto where it is the default', () => {
+    const run = (tool: string, background: string) => validatePreset({ id: 'x', name: 'X', steps: [{ tool, params: { background } }] }, registry, resolve);
+    expect(run('stitch', 'red')).toEqual([expect.objectContaining({ level: 'error', step: 0 })]);
+    expect(run('stitch', 'auto')).toHaveLength(1);
+    expect(run('stitch', '#fff')).toEqual([]);
+    expect(run('squarify', 'auto')).toEqual([]);
+    expect(run('squarify', '#12345')).toHaveLength(1);
   });
 
   it('warns when a provider does not accept the chosen format', () => {
@@ -223,6 +252,18 @@ describe('fitProvider', () => {
     const jpg: ProviderProfile = { id: 'jpg', name: 'JPEG only', limits: { formats: ['jpeg'] } };
     const r = await fitProvider.run([backend.fromImage(noise(100, 100))], resolveParams(fitProvider, { format: 'webp' }), ctxWith(backend, [jpg]));
     expect(r.frames[0].meta.encoded!.format).toBe('jpeg');
+  });
+
+  it('releases frames it made, but never inputs, when fitting fails', async () => {
+    const backend = new MemoryBackend(sharpCodec);
+    const release = vi.spyOn(backend, 'release');
+    // PNG only, with a byte cap no image can reach: compression must fail.
+    const impossible: ProviderProfile = { id: 'x', name: 'Impossible', limits: { maxImages: 1, maxBytes: 10, formats: ['png'] } };
+    const inputs = [1, 2].map((i) => backend.fromImage(noise(200, 200, i)));
+    await expect(fitProvider.run(inputs, resolveParams(fitProvider), ctxWith(backend, [impossible]))).rejects.toThrow();
+    const released = release.mock.calls.map(([f]) => f.id);
+    expect(released.length).toBeGreaterThan(0); // at least the stitched frame
+    for (const f of inputs) expect(released).not.toContain(f.id);
   });
 
   it('fails clearly without a known provider', async () => {
