@@ -54,7 +54,10 @@ export async function compressFrame(
     if (best) return { frame: current, encoded: best, attempts };
     if (!o.allowDownscale) throw new Error(`Cannot compress below ${o.maxBytes} bytes without downscaling`);
     const currentScale = current.width / frame.width;
-    if (currentScale <= o.minScale + 1e-9) throw new Error(`Cannot reach ${o.maxBytes} bytes above minimum scale ${o.minScale}`);
+    if (currentScale <= o.minScale + 1e-9) {
+      if (current !== frame) backend.release?.(current);
+      throw new Error(`Cannot reach ${o.maxBytes} bytes above minimum scale ${o.minScale}`);
+    }
     const ratio = Math.sqrt(o.maxBytes / first.bytes.length) * 0.95;
     // Never jump below the smallest allowed size; try it before giving up.
     const scale = Math.max(o.minScale, Math.max(ratio, 0.5) * currentScale);
@@ -128,14 +131,22 @@ export const fitLimits = defineTool<{ maxWidth: number; maxHeight: number; maxLo
   async run([frame], p, ctx) {
     const size = fitSize(frame.width, frame.height, p);
     const resized = await resizeFrame(ctx.backend, frame, size.width, size.height);
-    const r = await compressFrame(ctx.backend, resized, {
-      format: p.format,
-      quality: p.quality,
-      maxBytes: p.maxBytes,
-      minQuality: 55,
-      allowDownscale: true,
-      minScale: 0.1,
-    });
+    let r: Awaited<ReturnType<typeof compressFrame>>;
+    try {
+      r = await compressFrame(ctx.backend, resized, {
+        format: p.format,
+        quality: p.quality,
+        maxBytes: p.maxBytes,
+        minQuality: 55,
+        allowDownscale: true,
+        minScale: 0.1,
+      });
+    } catch (e) {
+      if (resized !== frame) ctx.backend.release?.(resized);
+      throw e;
+    }
+    // compressFrame keeps its input; drop our internal resize if compression replaced it.
+    if (resized !== frame && r.frame !== resized) ctx.backend.release?.(resized);
     r.frame.meta = { ...r.frame.meta, encoded: r.encoded };
     return { frames: [r.frame], report: { width: r.frame.width, height: r.frame.height, bytes: r.encoded.bytes.length, quality: r.encoded.quality } };
   },
