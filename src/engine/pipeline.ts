@@ -4,6 +4,7 @@
  */
 import type { Backend } from './backends/backend';
 import type { Frame } from './core/types';
+import type { ProviderResolver } from './providers';
 import { createDefaultRegistry, type ToolRegistry } from './tools/registry';
 import { resolveParams, type ToolContext } from './tools/types';
 
@@ -31,11 +32,12 @@ export interface RunOptions {
   useText?: boolean;
   analysisWidth?: number;
   log?: (msg: string) => void;
+  providers?: ProviderResolver;
 }
 
 export async function runPipeline(steps: PipelineStep[], inputs: Frame[], o: RunOptions): Promise<{ frames: Frame[]; steps: StepReport[] }> {
   const registry = o.registry ?? createDefaultRegistry();
-  const ctx: ToolContext = { backend: o.backend, useText: o.useText ?? true, analysisWidth: o.analysisWidth ?? 720, log: o.log };
+  const ctx: ToolContext = { backend: o.backend, useText: o.useText ?? true, analysisWidth: o.analysisWidth ?? 720, log: o.log, providers: o.providers };
   let frames = inputs;
   const reports: StepReport[] = [];
   // Caller-owned inputs are never released; intermediates the pipeline made are,

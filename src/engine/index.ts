@@ -15,6 +15,8 @@ export { stitch } from './tools/stitch';
 export { slice } from './tools/slice';
 export { resize, crop, trim, collapseWhitespace, fitSize, resizeFrame, cropFrame } from './tools/size';
 export { compress, fitLimits, compressFrame } from './tools/compress';
+export { fitProvider, providerTargets } from './tools/provider';
+export * from './providers';
 export * from './pipeline';
 export type { Backend, PixelRequest, Pixels } from './backends/backend';
 export { MemoryBackend, type Codec, type TextDetector } from './backends/memory';
