@@ -6,7 +6,7 @@ import type { Backend } from './backends/backend';
 import type { Frame } from './core/types';
 import type { ProviderResolver } from './providers';
 import { createDefaultRegistry, type ToolRegistry } from './tools/registry';
-import { resolveParams, type ToolContext } from './tools/types';
+import { resolveParams, type Tool, type ToolContext } from './tools/types';
 
 export interface PipelineStep {
   tool: string;
@@ -33,6 +33,17 @@ export interface RunOptions {
   analysisWidth?: number;
   log?: (msg: string) => void;
   providers?: ProviderResolver;
+  /** Called before each enabled step, for progress display. */
+  onStep?: (info: { index: number; count: number; tool: Tool }) => void | Promise<void>;
+  /** Checked between tool runs; when aborted the run rejects with PipelineAborted. */
+  signal?: { readonly aborted: boolean };
+}
+
+export class PipelineAborted extends Error {
+  constructor() {
+    super('Cancelled');
+    this.name = 'PipelineAborted';
+  }
 }
 
 export async function runPipeline(steps: PipelineStep[], inputs: Frame[], o: RunOptions): Promise<{ frames: Frame[]; steps: StepReport[] }> {
@@ -48,28 +59,36 @@ export async function runPipeline(steps: PipelineStep[], inputs: Frame[], o: Run
     const kept = new Set(next.map((f) => f.id));
     for (const f of prev) if (!callerOwned.has(f.id) && !kept.has(f.id)) o.backend.release(f);
   };
-  for (const step of steps) {
-    if (step.enabled === false) continue;
-    const tool = registry.get(step.tool);
-    const params = resolveParams(tool, step.params);
-    const t0 = Date.now();
-    const stepReports: Record<string, unknown>[] = [];
-    if (tool.arity === 'all') {
-      const r = await tool.run(frames, params, ctx);
-      releaseDropped(frames, r.frames);
-      frames = r.frames;
-      if (r.report) stepReports.push(r.report);
-    } else {
-      const next: Frame[] = [];
-      for (const f of frames) {
-        const r = await tool.run([f], params, ctx);
+  const checkAborted = () => {
+    if (o.signal?.aborted) throw new PipelineAborted();
+  };
+  // Output of the step in progress, so a failure halfway doesn't leak it.
+  let next: Frame[] = [];
+  try {
+    const enabled = steps.filter((s) => s.enabled !== false);
+    for (const [index, step] of enabled.entries()) {
+      const tool = registry.get(step.tool);
+      const params = resolveParams(tool, step.params);
+      await o.onStep?.({ index, count: enabled.length, tool });
+      checkAborted();
+      const t0 = Date.now();
+      const stepReports: Record<string, unknown>[] = [];
+      next = [];
+      for (const batch of tool.arity === 'all' ? [frames] : frames.map((f) => [f])) {
+        checkAborted();
+        const r = await tool.run(batch, params, ctx);
         next.push(...r.frames);
         if (r.report) stepReports.push(r.report);
       }
       releaseDropped(frames, next);
       frames = next;
+      next = [];
+      reports.push({ tool: tool.id, ms: Date.now() - t0, reports: stepReports });
     }
-    reports.push({ tool: tool.id, ms: Date.now() - t0, reports: stepReports });
+    checkAborted();
+  } catch (e) {
+    releaseDropped([...new Map([...frames, ...next].map((f) => [f.id, f])).values()], []);
+    throw e;
   }
   return { frames, steps: reports };
 }

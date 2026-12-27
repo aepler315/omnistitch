@@ -1,6 +1,6 @@
 /**
- * Settings file in the app's documents folder. Step 3 (share sheet) may move
- * it to a shared app-group container so the iOS share extension can read it.
+ * Settings file in the app's documents folder. The iOS share extension only
+ * hands images over and opens the app, so it never needs to read this file.
  */
 import { File, Paths } from 'expo-file-system';
 import type { SettingsStorage } from './store';
@@ -16,7 +16,7 @@ export function fileStorage(name = 'settings.json'): SettingsStorage {
       // Write a temp file, then move it over the old one, so a crash mid-write can't corrupt settings.
       const tmp = new File(Paths.document, `${name}.tmp`);
       tmp.create({ overwrite: true });
-      tmp.write(data);
+      await tmp.write(data);
       await tmp.move(file(), { overwrite: true });
     },
   };

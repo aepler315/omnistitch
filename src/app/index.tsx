@@ -1,16 +1,41 @@
 import { router } from 'expo-router';
-import { ScrollView } from 'react-native';
-import { Notice, Row, screen, Section, Toggle } from '../ui/components';
+import { useEffect, useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { pickImages, recoverPickedImages } from '../platform/pickImages';
+import { inbox } from '../run/inbox';
+import { Button, Notice, Row, screen, Section, Toggle } from '../ui/components';
 import { useSettings } from '../settings/SettingsContext';
+
+function open(uris: string[]) {
+  if (!uris.length) return;
+  inbox.put(uris);
+  router.push('/process');
+}
 
 export default function Home() {
   const { settings, store } = useSettings();
   const provider = store.resolveProvider('default');
   const share = store.sharePreset();
+  const [pickError, setPickError] = useState<string | null>(null);
+  useEffect(() => {
+    recoverPickedImages().then(open, () => {});
+  }, []);
+  const pick = async () => {
+    setPickError(null);
+    try {
+      open(await pickImages());
+    } catch (e) {
+      setPickError(e instanceof Error ? e.message : String(e));
+    }
+  };
   return (
     <ScrollView style={screen.scroll} contentContainerStyle={screen.content}>
       {store.saveError ? <Notice level="error">Couldn’t save settings: {store.saveError.message}. Changes will be lost when the app closes.</Notice> : null}
-      <Section title="When you share images" footer="Share screenshots or photos to OmniStitch and it runs this preset.">
+      <View style={{ marginBottom: 24 }}>
+        <Button title="Choose images" onPress={pick} />
+        {pickError ? <Notice level="error">Couldn’t open your photos: {pickError}</Notice> : null}
+      </View>
+      <Section title="When you share images" footer="Share screenshots or photos to OmniStitch from any app, or choose them here, and it runs this preset.">
         <Row label="Share preset" detail={share?.name} onPress={() => router.push('/presets')} />
         <Row label="Default provider" detail={provider?.name} onPress={() => router.push('/providers')} last />
       </Section>
