@@ -86,8 +86,8 @@ Ground-truth text boxes are captured from the DOM when the samples are
 rendered (`npm run samples`, needs Chrome), and a fake OCR built from them
 stands in for Vision / ML Kit. Outputs are written to `.test-output/`.
 
-The native module and the Skia backend type-check but have not been run on a
-device yet; that happens with the share-sheet work in step 3.
+The Skia backend and the Swift/Kotlin text module have not been run on a device
+yet. The web build runs the same flow on the canvas backend.
 
 ## Providers and presets (step 2)
 
@@ -124,3 +124,33 @@ app's documents folder, written atomically). `normalizeSettings` repairs
 whatever it loads: corrupt or old files fall back to defaults, new built-ins
 are added, dangling defaults are fixed. Run a preset with
 `runPipeline(store.sharePreset().steps, frames, { backend, ...store.runOptions() })`.
+
+## Sharing images in and out (step 3)
+
+```
+src/app/+native-intent.ts          share link -> inbox -> /process
+src/app/process.tsx                runs the preset, shows the result
+src/run/                           inbox, processImages, labels (platform-free, tested)
+src/platform/incomingShare.ts      images from the share sheet (expo-sharing)
+src/platform/pickImages.ts         in-app photo picker
+src/platform/output(.web).ts       result files, share, copy, save
+src/platform/deviceBackend.web.ts  canvas backend for the web build
+```
+
+1. On iOS a share extension stores the images and opens the app; on Android the
+   app receives `SEND` / `SEND_MULTIPLE` intents. Both arrive as
+   `omnistitch://expo-sharing`. The config is the `expo-sharing` plugin in
+   `app.json`, so it needs a development build, not Expo Go.
+2. `takeSharedImages` copies the images to the app's cache and clears the share.
+   Web links shared along with an image are ignored and never fetched.
+3. The process screen runs the share preset. Picking another preset re-runs the
+   same images with it and cancels the run in progress (between steps).
+4. Results are files in the cache folder. Each can be shared or copied; all can
+   be saved to Photos with add-only access. Old results go after an hour, when
+   the next run starts.
+
+Skia can't decode HEIC, so photos it can't open are converted to PNG by
+`expo-image-manipulator`. OCR reads original files only for PNGs, because it
+ignores the EXIF rotation that Skia applies; other files are re-encoded first.
+
+On the web there is no text recognition and no incoming share.

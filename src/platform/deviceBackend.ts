@@ -6,7 +6,8 @@
  * taller than the GPU's max texture size (8192/16384 px).
  */
 import { AlphaType, ColorType, FilterMode, ImageFormat as SkFormat, MipmapMode, Skia, type SkImage } from '@shopify/react-native-skia';
-import { File, Paths } from 'expo-file-system';
+import { File, FileMode, Paths } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import OmnistitchText from '../../modules/omnistitch-text';
 import type { Backend, PixelRequest, Pixels } from '../engine/backends/backend';
@@ -14,6 +15,20 @@ import type { CompositionPlan, EncodedImage, Frame, ImageFormat, Rgba, TextLine 
 
 const FORMATS: Record<ImageFormat, SkFormat> = { png: SkFormat.PNG, jpeg: SkFormat.JPEG, webp: SkFormat.WEBP };
 const color = ([r, g, b, a]: Rgba) => Skia.Color(`rgba(${r}, ${g}, ${b}, ${a / 255})`);
+
+/**
+ * OCR reads the file itself and ignores EXIF rotation, which Skia applies. PNG
+ * (every screenshot) has none in practice, so only PNGs are read directly.
+ */
+function isPng(uri: string): boolean {
+  const handle = new File(uri).open(FileMode.ReadOnly);
+  try {
+    const b = handle.readBytesSync(4);
+    return b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  } finally {
+    handle.close();
+  }
+}
 
 let counter = 0;
 
@@ -34,8 +49,13 @@ export class DeviceBackend implements Backend {
   }
 
   async load(uri: string): Promise<Frame> {
-    const data = await Skia.Data.fromURI(uri);
-    const image = Skia.Image.MakeImageFromEncoded(data);
+    let image = Skia.Image.MakeImageFromEncoded(await Skia.Data.fromURI(uri));
+    if (!image) {
+      // Skia can't read every format phones produce (HEIC photos on iOS); the system decoder can.
+      const converted = await (await ImageManipulator.manipulate(uri).renderAsync()).saveAsync({ format: SaveFormat.PNG });
+      image = Skia.Image.MakeImageFromEncoded(await Skia.Data.fromURI(converted.uri));
+      new File(converted.uri).delete();
+    }
     if (!image) throw new Error(`Could not decode ${uri}`);
     return this.add(image, { sourceUri: uri });
   }
@@ -105,10 +125,10 @@ export class DeviceBackend implements Backend {
     return async (frame: Frame) => {
       let uri = frame.meta.sourceUri;
       let temp: File | null = null;
-      if (!uri) {
-        // Intermediate frames only exist in memory; OCR needs a file.
+      if (!uri || !isPng(uri)) {
+        // OCR needs a file, and intermediate frames only exist in memory.
         temp = new File(Paths.cache, `omnistitch-ocr-${frame.id}.png`);
-        temp.write((await this.encode(frame, 'png')).bytes);
+        await temp.write((await this.encode(frame, 'png')).bytes);
         uri = temp.uri;
       }
       try {
