@@ -24,3 +24,9 @@ export interface DetectTextResult {
   height: number;
   lines: NativeTextLine[];
 }
+
+export interface OpenVideo {
+  /** Pass to detectVideoTextLines and closeVideo. */
+  id: number;
+  durationMs: number;
+}

@@ -104,32 +104,34 @@ describe('runPipeline failures', () => {
   });
 });
 
+const images = (...uris: string[]) => ({ kind: 'images' as const, uris });
+
 describe('inbox', () => {
-  beforeEach(() => inbox.put(['reset']));
+  beforeEach(() => inbox.put(images('reset')));
 
   it('gives the same images a new id each time', () => {
-    inbox.put(['a']);
+    inbox.put(images('a'));
     const first = inbox.get()!.id;
-    inbox.put(['a']);
+    inbox.put(images('a'));
     expect(inbox.get()!.id).not.toBe(first);
   });
 
   it('goes from receiving to ready, and reports empty shares and failures', async () => {
-    const p = inbox.receive(async () => ['a']);
+    const p = inbox.receive(async () => images('a'));
     expect(inbox.get()).toMatchObject({ status: 'receiving' });
     await p;
     expect(inbox.get()).toMatchObject({ status: 'ready', uris: ['a'] });
-    await inbox.receive(async () => []);
-    expect(inbox.get()).toMatchObject({ status: 'error', message: 'No images were shared.' });
+    await inbox.receive(async () => images());
+    expect(inbox.get()).toMatchObject({ status: 'error', message: 'No images or videos were shared.' });
     await inbox.receive(async () => Promise.reject(new Error('gone')));
     expect(inbox.get()).toMatchObject({ status: 'error', message: 'gone' });
   });
 
   it('ignores a slow delivery once a newer one arrived', async () => {
-    let finish!: (v: string[]) => void;
+    let finish!: (v: ReturnType<typeof images>) => void;
     const slow = inbox.receive(() => new Promise((r) => (finish = r)));
-    inbox.put(['new']);
-    finish(['old']);
+    inbox.put(images('new'));
+    finish(images('old'));
     await slow;
     expect(inbox.get()).toMatchObject({ uris: ['new'] });
   });

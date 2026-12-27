@@ -1,3 +1,4 @@
+import AVFoundation
 import ExpoModulesCore
 import ImageIO
 import Vision
@@ -18,7 +19,19 @@ final class ImageLoadException: GenericException<String> {
   override var reason: String { "Could not load image at '\(param)'" }
 }
 
+final class VideoLoadException: GenericException<String> {
+  override var reason: String { "Could not open the video at '\(param)'" }
+}
+
+final class VideoClosedException: Exception {
+  override var reason: String { "This video is no longer open" }
+}
+
 public class OmnistitchTextModule: Module {
+  private let lock = NSLock()
+  private var videos: [Int: AVAssetImageGenerator] = [:]
+  private var nextVideo = 1
+
   public func definition() -> ModuleDefinition {
     Name("OmnistitchText")
 
@@ -28,6 +41,39 @@ public class OmnistitchTextModule: Module {
       guard let image = Self.loadImage(uri) else { throw ImageLoadException(uri) }
       let lines = try Self.recognize(image, options)
       return ["width": image.width, "height": image.height, "lines": lines]
+    }
+
+    AsyncFunction("openVideo") { (uri: String) -> [String: Any] in
+      guard let url = uri.hasPrefix("file://") ? URL(string: uri) : URL(fileURLWithPath: uri) else { throw VideoLoadException(uri) }
+      let asset = AVURLAsset(url: url)
+      let seconds = CMTimeGetSeconds(asset.duration)
+      guard seconds.isFinite, seconds > 0, !asset.tracks(withMediaType: .video).isEmpty else { throw VideoLoadException(uri) }
+      let generator = AVAssetImageGenerator(asset: asset)
+      generator.appliesPreferredTrackTransform = true
+      generator.requestedTimeToleranceBefore = .zero
+      generator.requestedTimeToleranceAfter = .zero
+      let id = self.lock.withLock { () -> Int in
+        let id = self.nextVideo
+        self.nextVideo += 1
+        self.videos[id] = generator
+        return id
+      }
+      return ["id": id, "durationMs": seconds * 1000]
+    }
+
+    /// Text of the frame shown at a time, in upright frame pixels. Width and height are 0 when there is no frame.
+    AsyncFunction("detectVideoTextLines") { (id: Int, timeMs: Double) -> [String: Any] in
+      guard let generator = self.lock.withLock({ self.videos[id] }) else { throw VideoClosedException() }
+      guard let image = try? generator.copyCGImage(at: CMTime(value: CMTimeValue(timeMs), timescale: 1000), actualTime: nil) else {
+        return ["width": 0, "height": 0, "lines": []]
+      }
+      let options = DetectOptions()
+      options.maxTileAspect = 3 // The whole screen at once.
+      return ["width": image.width, "height": image.height, "lines": try Self.recognize(image, options)]
+    }
+
+    AsyncFunction("closeVideo") { (id: Int) in
+      _ = self.lock.withLock { self.videos.removeValue(forKey: id) }
     }
   }
 
