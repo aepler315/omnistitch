@@ -1,13 +1,15 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { PipelineStep } from '../../engine/pipeline';
-import { builtinPresets, defaultStep, newId, SHARE_PRESET_ID, validatePreset, type SavedPreset } from '../../settings/presets';
+import { builtinPresets, defaultStep, newId, validatePreset, type SavedPreset } from '../../settings/presets';
 import { useSettings } from '../../settings/SettingsContext';
-import { Button, Chips, colors, Field, Notice, Row, screen, Section, TextField, Toggle } from '../../ui/components';
+import { Button, ConfirmButton, Field, HeaderButton, IconButton, Notice, Row, Screen, Section, TextField, Toggle } from '../../ui/components';
 import { ParamEditor } from '../../ui/ParamEditor';
+import { makeStyles } from '../../ui/theme';
 
 export default function PresetEditor() {
+  const st = useStyles();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { settings, store, registry } = useSettings();
   const existing = settings.presets.find((p) => p.id === id);
@@ -41,8 +43,15 @@ export default function PresetEditor() {
   };
 
   return (
-    <ScrollView style={screen.scroll} contentContainerStyle={screen.content} keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: isNew ? 'New preset' : draft.name || 'Preset' }} />
+    <Screen>
+      <Stack.Screen options={{ title: isNew ? 'New preset' : draft.name || 'Preset', headerRight: () => <HeaderButton title="Save" onPress={save} disabled={hasErrors} /> }} />
+      {issues
+        .filter((x) => x.step === undefined)
+        .map((x) => (
+          <View key={x.message} style={st.issue}>
+            <Notice level={isNew ? 'warning' : x.level}>{x.message}</Notice>
+          </View>
+        ))}
       <Section>
         <Field label="Name">
           <TextField value={draft.name} onChange={(name) => setDraft((d) => ({ ...d, name }))} placeholder="e.g. Slice and square for Claude" />
@@ -51,15 +60,15 @@ export default function PresetEditor() {
           <TextField value={draft.description ?? ''} onChange={(description) => setDraft((d) => ({ ...d, description }))} multiline />
         </Field>
         <Row
-          label="Use when sharing"
-          detail={isSharePreset ? 'Sharing always runs one preset. To change it, turn this on for another preset.' : draft.id === SHARE_PRESET_ID ? 'The built-in share preset.' : undefined}
-          right={<Toggle value={useForShare} onChange={setUseForShare} disabled={isSharePreset} />}
+          label="Run when I add images"
+          detail={isSharePreset ? 'One preset always runs. To change it, turn this on for another preset.' : undefined}
+          right={<Toggle label="Run when I add images" value={useForShare} onChange={setUseForShare} disabled={isSharePreset} />}
           last
         />
       </Section>
 
       <Section title="Steps" footer="Steps run top to bottom. Each one gets the images the step above made.">
-        {draft.steps.length === 0 ? <Notice level="warning">No steps yet.</Notice> : null}
+        {draft.steps.length === 0 ? <Text style={st.empty}>No steps yet.</Text> : null}
         {draft.steps.map((step, i) => {
           let tool;
           try {
@@ -69,20 +78,37 @@ export default function PresetEditor() {
           }
           const stepIssues = issues.filter((x) => x.step === i);
           const enabled = step.enabled !== false;
+          const name = tool?.name ?? step.tool;
           return (
             <View key={i} style={[st.step, i < draft.steps.length - 1 && st.stepLine]}>
-              <Pressable onPress={() => setOpen(open === i ? null : i)} style={st.stepHead}>
-                <Text style={[st.stepTitle, !enabled && { color: colors.muted }]}>
-                  {i + 1}. {tool?.name ?? step.tool}
-                </Text>
-                <Toggle value={enabled} onChange={(v) => setSteps((s) => ((s[i] = { ...s[i], enabled: v ? undefined : false }), s))} />
-              </Pressable>
-              {tool && open !== i ? <Text style={st.stepDesc}>{tool.description}</Text> : null}
-              {stepIssues.map((x, k) => (
-                <Notice key={k} level={x.level}>
+              <View style={st.stepHead}>
+                <View style={[st.badge, !enabled && st.badgeOff]}>
+                  <Text style={[st.badgeText, !enabled && st.off]}>{i + 1}</Text>
+                </View>
+                <Text style={[st.stepTitle, !enabled && st.off]}>{name}</Text>
+                <Toggle label={`Use step ${i + 1}, ${name}`} value={enabled} onChange={(v) => setSteps((s) => ((s[i] = { ...s[i], enabled: v ? undefined : false }), s))} />
+              </View>
+              {tool ? <Text style={st.stepDesc}>{tool.description}</Text> : null}
+              {stepIssues.map((x) => (
+                <Notice key={x.message} level={x.level}>
                   {x.message}
                 </Notice>
               ))}
+              <View style={st.actions}>
+                {tool?.params.length ? <IconButton icon={open === i ? 'collapse' : 'edit'} label={open === i ? `Hide settings for ${name}` : `Settings for ${name}`} onPress={() => setOpen(open === i ? null : i)} /> : null}
+                <View style={st.fill} />
+                <IconButton icon="up" label={`Move ${name} up`} disabled={i === 0} onPress={() => move(i, -1)} />
+                <IconButton icon="down" label={`Move ${name} down`} disabled={i === draft.steps.length - 1} onPress={() => move(i, 1)} />
+                <IconButton
+                  icon="delete"
+                  label={`Remove ${name}`}
+                  danger
+                  onPress={() => {
+                    setSteps((s) => (s.splice(i, 1), s));
+                    setOpen(null);
+                  }}
+                />
+              </View>
               {open === i && tool ? (
                 <View style={st.params}>
                   <ParamEditor
@@ -94,26 +120,6 @@ export default function PresetEditor() {
                   />
                 </View>
               ) : null}
-              <View style={st.actions}>
-                <Text style={st.action} onPress={() => setOpen(open === i ? null : i)}>
-                  {open === i ? 'Done' : 'Settings'}
-                </Text>
-                <Text style={st.action} onPress={() => move(i, -1)}>
-                  Up
-                </Text>
-                <Text style={st.action} onPress={() => move(i, 1)}>
-                  Down
-                </Text>
-                <Text
-                  style={[st.action, { color: colors.danger }]}
-                  onPress={() => {
-                    setSteps((s) => (s.splice(i, 1), s));
-                    setOpen(null);
-                  }}
-                >
-                  Remove
-                </Text>
-              </View>
             </View>
           );
         })}
@@ -121,52 +127,54 @@ export default function PresetEditor() {
 
       {adding ? (
         <Section title="Add a step">
-          <Field label="Tool" last>
-            <Chips
-              options={registry.list().map((t) => ({ value: t.id, label: t.name }))}
-              value=""
-              onChange={(toolId) => {
-                setSteps((s) => [...s, defaultStep(registry, toolId)]);
-                setOpen(draft.steps.length);
+          {registry.list().map((t, i, all) => (
+            <Row
+              key={t.id}
+              label={t.name}
+              detail={t.description}
+              icon="add"
+              last={i === all.length - 1}
+              onPress={() => {
+                setSteps((s) => [...s, defaultStep(registry, t.id)]);
+                setOpen(null);
                 setAdding(false);
               }}
             />
-          </Field>
+          ))}
         </Section>
-      ) : (
-        <Button title="Add step" kind="plain" onPress={() => setAdding(true)} />
-      )}
-
-      {issues
-        .filter((x) => x.step === undefined)
-        .map((x, k) => (
-          <Notice key={k} level={x.level}>
-            {x.message}
-          </Notice>
-        ))}
-      <Button title="Save" onPress={save} disabled={hasErrors} />
-      {builtin ? <Button title="Restore built-in steps" kind="plain" onPress={() => setDraft(JSON.parse(JSON.stringify(builtin)))} /> : null}
-      {!isNew && !builtin ? (
-        <Button
-          title="Delete preset"
-          kind="danger"
-          onPress={() => {
-            store.removePreset(draft.id);
-            router.back();
-          }}
-        />
       ) : null}
-    </ScrollView>
+      <View style={st.buttons}>
+        <Button title={adding ? 'Cancel' : 'Add step'} kind="plain" icon={adding ? undefined : 'add'} onPress={() => setAdding(!adding)} />
+        {builtin ? <Button title="Restore built-in steps" kind="plain" onPress={() => setDraft(JSON.parse(JSON.stringify(builtin)))} /> : null}
+        {!isNew && !builtin ? (
+          <ConfirmButton
+            title="Delete preset"
+            confirm="Tap again to delete"
+            onConfirm={() => {
+              store.removePreset(draft.id);
+              router.back();
+            }}
+          />
+        ) : null}
+      </View>
+    </Screen>
   );
 }
 
-const st = StyleSheet.create({
-  step: { paddingHorizontal: 14, paddingVertical: 10 },
-  stepLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
-  stepHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  stepTitle: { fontSize: 16, fontWeight: '600', color: colors.text, flex: 1 },
-  stepDesc: { fontSize: 13, color: colors.muted, marginTop: 2 },
-  params: { marginTop: 8, marginHorizontal: -14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
-  actions: { flexDirection: 'row', gap: 18, marginTop: 8 },
-  action: { color: colors.accent, fontSize: 14 },
-});
+const useStyles = makeStyles((c) => ({
+  fill: { flex: 1 },
+  issue: { marginBottom: 12 },
+  empty: { padding: 16, fontSize: 15, color: c.muted },
+  step: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4, gap: 6 },
+  stepLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },
+  stepHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  badge: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accentSoft },
+  badgeOff: { backgroundColor: c.line },
+  badgeText: { fontSize: 13, fontWeight: '700', color: c.accent },
+  off: { color: c.muted },
+  stepTitle: { fontSize: 16, fontWeight: '600', color: c.text, flex: 1 },
+  stepDesc: { fontSize: 13, lineHeight: 18, color: c.muted },
+  params: { marginHorizontal: -16, marginBottom: -4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line, backgroundColor: c.bg },
+  actions: { flexDirection: 'row', marginHorizontal: -11 },
+  buttons: { gap: 10 },
+}));

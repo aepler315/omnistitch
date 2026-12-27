@@ -42,6 +42,7 @@ export async function copyImage(image: OutputImage): Promise<void> {
   await Clipboard.setImageAsync(await new File(image.uri).base64());
 }
 
+export const savedMessage = 'Saved to Photos';
 export const saveLabel = 'Save to Photos';
 
 /** Resolves to false when the user declines photo access. */

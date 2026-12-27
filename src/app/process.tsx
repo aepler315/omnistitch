@@ -1,16 +1,17 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
 import { PipelineAborted } from '../engine/pipeline';
 import { DeviceBackend } from '../platform/deviceBackend';
-import { clearOldOutputs, copyImage, outputSaver, saveImages, saveLabel, shareImage } from '../platform/output';
+import { clearOldOutputs, copyImage, outputSaver, saveImages, savedMessage, saveLabel, shareImage } from '../platform/output';
 import { describeOutput, describeProgress } from '../run/format';
 import { inbox } from '../run/inbox';
 import { processImages, type OutputImage, type Progress } from '../run/processImages';
 import type { SavedPreset } from '../settings/presets';
 import { useSettings } from '../settings/SettingsContext';
-import { Button, Chips, colors, Notice, screen, Section } from '../ui/components';
+import { Button, Chips, Notice, Screen, Section, Toast } from '../ui/components';
+import { makeStyles, useTheme } from '../ui/theme';
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -21,43 +22,56 @@ export default function Process() {
   // A preset picked here applies to these images only; the next share starts from the share preset again.
   const [choice, setChoice] = useState<{ item: number; preset: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [toast, setToast] = useState<{ text: string } | null>(null);
+  const notify = useCallback((text: string) => setToast({ text }), []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2500);
+    return () => clearTimeout(t);
+  }, [toast]);
+  const s = useStyles();
 
   const chosen = choice && choice.item === item?.id ? settings.presets.find((p) => p.id === choice.preset) : undefined;
   const preset = chosen ?? store.sharePreset();
 
   if (!item || item.status === 'error') {
     return (
-      <ScrollView style={screen.scroll} contentContainerStyle={screen.content}>
+      <Screen>
         <Notice level={item ? 'error' : 'warning'}>{item ? `Couldn’t open the shared images: ${item.message}` : 'No images yet. Choose some, or share them to OmniStitch from another app.'}</Notice>
-        <Button title="Back to start" onPress={() => router.dismissTo('/')} />
-      </ScrollView>
+        <View style={s.below}>
+          <Button title="Back to start" onPress={() => router.dismissTo('/')} />
+        </View>
+      </Screen>
     );
   }
   return (
-    <ScrollView style={screen.scroll} contentContainerStyle={screen.content}>
-      <View style={{ marginBottom: 16 }}>
+    <Screen overlay={toast ? <Toast text={toast.text} /> : null}>
+      <View style={s.presets}>
         <Chips options={settings.presets.map((p) => ({ value: p.id, label: p.name }))} value={preset.id} onChange={(id) => setChoice({ item: item.id, preset: id })} />
       </View>
       {item.status === 'receiving' ? (
         <Working progress={null} />
       ) : (
         // A new key starts a fresh run and cancels the old one.
-        <Run key={`${item.id}:${preset.id}:${attempt}`} uris={item.uris} preset={preset} onRetry={() => setAttempt((n) => n + 1)} />
+        <Run key={`${item.id}:${preset.id}:${attempt}`} uris={item.uris} preset={preset} onRetry={() => setAttempt((n) => n + 1)} notify={notify} />
       )}
-    </ScrollView>
+    </Screen>
   );
 }
 
 function Working({ progress }: { progress: Progress | null }) {
+  const s = useStyles();
+  const c = useTheme();
   return (
     <View style={s.working} accessibilityLiveRegion="polite">
-      <ActivityIndicator size="large" color={colors.accent} />
+      <ActivityIndicator size="large" color={c.accent} />
       <Text style={s.muted}>{describeProgress(progress)}</Text>
     </View>
   );
 }
 
-function Run({ uris, preset, onRetry }: { uris: string[]; preset: SavedPreset; onRetry: () => void }) {
+function Run({ uris, preset, onRetry, notify }: { uris: string[]; preset: SavedPreset; onRetry: () => void; notify: (text: string) => void }) {
+  const s = useStyles();
   const { store } = useSettings();
   const [progress, setProgress] = useState<Progress | null>(null);
   const [outputs, setOutputs] = useState<OutputImage[] | null>(null);
@@ -90,7 +104,7 @@ function Run({ uris, preset, onRetry }: { uris: string[]; preset: SavedPreset; o
 
   if (error) {
     return (
-      <View>
+      <View style={s.stack}>
         <Notice level="error">“{preset.name}” didn’t work: {error}</Notice>
         <Button title="Try again" onPress={onRetry} />
         <Button title="Edit preset" kind="plain" onPress={() => router.push(`/presets/${preset.id}`)} />
@@ -98,69 +112,76 @@ function Run({ uris, preset, onRetry }: { uris: string[]; preset: SavedPreset; o
     );
   }
   if (!outputs) return <Working progress={progress} />;
-  return <Results outputs={outputs} />;
+  return <Results inputs={uris.length} outputs={outputs} notify={notify} />;
 }
 
-function Results({ outputs }: { outputs: OutputImage[] }) {
-  const [status, setStatus] = useState<{ level: 'info' | 'error'; text: string } | null>(null);
+const countImages = (n: number) => `${n} ${n === 1 ? 'image' : 'images'}`;
+
+function Results({ inputs, outputs, notify }: { inputs: number; outputs: OutputImage[]; notify: (text: string) => void }) {
+  const s = useStyles();
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const act = async (fn: () => Promise<string | null>) => {
+  const act = async (fn: () => Promise<unknown>, done?: string) => {
     setBusy(true);
-    setStatus(null);
+    setError(null);
     try {
-      const text = await fn();
-      if (text) setStatus({ level: 'info', text });
+      await fn();
+      if (done) notify(done);
     } catch (e) {
-      setStatus({ level: 'error', text: messageOf(e) });
+      // Shown as a toast too: with many results the notice at the top can be off screen.
+      setError(messageOf(e));
+      notify(messageOf(e));
     } finally {
       setBusy(false);
     }
   };
+  const save = async () => {
+    if (!(await saveImages(outputs))) throw new Error('OmniStitch isn’t allowed to add photos. You can change that in the system settings.');
+  };
   // fitProvider puts the same warnings on every image; show each once.
   const notes = [...new Set(outputs.flatMap((o) => o.notes))];
   const many = outputs.length > 1;
+  const saveButton = <Button title={many ? `${saveLabel} (${outputs.length})` : saveLabel} kind="plain" icon="save" disabled={busy} onPress={() => act(save, savedMessage)} />;
   return (
-    <View>
+    <View style={s.stack}>
+      {error ? <Notice level="error">{error}</Notice> : null}
       {notes.map((n) => (
         <Notice key={n} level="warning">
           {n}
         </Notice>
       ))}
-      {status?.level === 'error' ? <Notice level="error">{status.text}</Notice> : null}
-      {status?.level === 'info' ? <Text style={s.info}>{status.text}</Text> : null}
+      {many || inputs > 1 ? <Text style={s.summary}>{`${countImages(inputs)} in, ${countImages(outputs.length)} out`}</Text> : null}
+      {many ? saveButton : null}
       {outputs.map((o, i) => (
-        <Section key={o.uri} title={many ? `Image ${i + 1} of ${outputs.length}` : undefined} footer={describeOutput(o)}>
+        <Section key={o.uri} title={many ? `Image ${i + 1}` : undefined}>
           <Image source={{ uri: o.uri }} style={[s.preview, { aspectRatio: o.width / o.height }]} contentFit="contain" accessibilityLabel={`Result ${i + 1}, ${o.width} by ${o.height} pixels`} />
           <View style={s.actions}>
-            <View style={s.action}>
-              <Button title="Share" disabled={busy} onPress={() => act(async () => (await shareImage(o), null))} />
+            <Text style={s.muted}>{describeOutput(o)}</Text>
+            <View style={s.buttons}>
+              <View style={s.button}>
+                <Button title="Share" icon="share" disabled={busy} onPress={() => act(() => shareImage(o))} />
+              </View>
+              <View style={s.button}>
+                <Button title="Copy" kind="plain" icon="copy" disabled={busy} onPress={() => act(() => copyImage(o), 'Copied')} />
+              </View>
             </View>
-            <View style={s.action}>
-              <Button title="Copy" kind="plain" disabled={busy} onPress={() => act(async () => (await copyImage(o), 'Copied.'))} />
-            </View>
+            {many ? null : saveButton}
           </View>
         </Section>
       ))}
-      <Button
-        title={many ? `${saveLabel} (${outputs.length})` : saveLabel}
-        kind="plain"
-        disabled={busy}
-        onPress={() =>
-          act(async () => {
-            if (!(await saveImages(outputs))) throw new Error('OmniStitch isn’t allowed to add photos. You can change that in the system settings.');
-            return 'Saved.';
-          })
-        }
-      />
     </View>
   );
 }
 
-const s = StyleSheet.create({
-  working: { alignItems: 'center', paddingVertical: 64, gap: 16 },
-  muted: { color: colors.muted, fontSize: 15 },
-  info: { color: colors.muted, fontSize: 13, paddingHorizontal: 14, paddingVertical: 6 },
-  preview: { width: '100%', maxHeight: 480, backgroundColor: colors.line },
-  actions: { flexDirection: 'row', gap: 10, paddingHorizontal: 14, paddingBottom: 14 },
-  action: { flex: 1 },
-});
+const useStyles = makeStyles((c) => ({
+  presets: { marginBottom: 16 },
+  below: { marginTop: 16 },
+  stack: { gap: 12 },
+  working: { alignItems: 'center', paddingVertical: 72, gap: 16 },
+  muted: { color: c.muted, fontSize: 14 },
+  summary: { color: c.muted, fontSize: 14, marginLeft: 4 },
+  preview: { width: '100%', maxHeight: 460, backgroundColor: c.line },
+  actions: { padding: 14, gap: 12 },
+  buttons: { flexDirection: 'row', gap: 10 },
+  button: { flex: 1 },
+}));

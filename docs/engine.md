@@ -154,3 +154,20 @@ Skia can't decode HEIC, so photos it can't open are converted to PNG by
 ignores the EXIF rotation that Skia applies; other files are re-encoded first.
 
 On the web there is no text recognition and no incoming share.
+
+## Look (step 4)
+
+```
+src/ui/theme.ts            light and dark colours, useTheme, makeStyles
+src/ui/Icon.tsx            icon names -> SF Symbols (iOS) / Material Symbols (Android, web)
+src/ui/components.tsx      shared building blocks; every page is a Screen
+scripts/assets/icons.mjs   draws the app icon, splash and favicon (npm run icons)
+```
+
+- The app follows the system's light or dark setting. Take colours from the
+  theme, never as literals in a screen: `makeStyles((c) => ({ … }))` for styles,
+  `useTheme()` for props such as `tintColor`.
+- Text keeps a contrast of at least 4.5:1 and input outlines 3:1 in both modes.
+- Buttons without text need a `label`, which screen readers read out.
+- Deleting a preset or provider takes a second tap (`ConfirmButton`).
+- `icons.mjs` writes over the images in `assets/`; change the script, not them.
