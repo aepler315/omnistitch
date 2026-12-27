@@ -3,6 +3,7 @@ import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 /** SF Symbols on iOS, Material Symbols on Android and web. */
 const icons = {
   photos: { ios: 'photo.on.rectangle.angled', android: 'photo_library', web: 'photo_library' },
+  recording: { ios: 'text.viewfinder', android: 'screen_record', web: 'screen_record' },
   share: { ios: 'square.and.arrow.up', android: 'share', web: 'share' },
   copy: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
   save: { ios: 'square.and.arrow.down', android: 'download', web: 'download' },

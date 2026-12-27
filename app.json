@@ -30,7 +30,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "OmniStitch reads the photos you pick so it can combine and resize them on your device.",
+          "photosPermission": "OmniStitch reads the photos and screen recordings you pick, only on your device.",
           "cameraPermission": false,
           "microphonePermission": false
         }
@@ -38,7 +38,7 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "OmniStitch reads the photos you pick so it can combine and resize them on your device.",
+          "photosPermission": "OmniStitch reads the photos and screen recordings you pick, only on your device.",
           "savePhotosPermission": "OmniStitch saves finished images to your photo library when you tap Save.",
           "granularPermissions": []
         }
@@ -49,13 +49,15 @@
           "ios": {
             "enabled": true,
             "activationRule": {
-              "supportsImageWithMaxCount": 50
+              "supportsImageWithMaxCount": 50,
+              "supportsMovieWithMaxCount": 1
             }
           },
           "android": {
             "enabled": true,
             "singleShareMimeTypes": [
-              "image/*"
+              "image/*",
+              "video/*"
             ],
             "multipleShareMimeTypes": [
               "image/*"

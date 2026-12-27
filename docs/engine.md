@@ -138,8 +138,8 @@ are added, dangling defaults are fixed. Run a preset with
 src/app/+native-intent.ts          share link -> inbox -> /process
 src/app/process.tsx                runs the preset, shows the result
 src/run/                           inbox, processImages, labels (platform-free, tested)
-src/platform/incomingShare.ts      images from the share sheet (expo-sharing)
-src/platform/pickImages.ts         in-app photo picker
+src/platform/incomingShare.ts      files from the share sheet (expo-sharing)
+src/platform/pickImages.ts         in-app photo and video picker
 src/platform/output(.web).ts       result files, share, copy, save
 src/platform/deviceBackend.web.ts  canvas backend for the web build
 ```
@@ -148,7 +148,7 @@ src/platform/deviceBackend.web.ts  canvas backend for the web build
    app receives `SEND` / `SEND_MULTIPLE` intents. Both arrive as
    `omnistitch://expo-sharing`. The config is the `expo-sharing` plugin in
    `app.json`, so it needs a development build, not Expo Go.
-2. `takeSharedImages` copies the images to the app's cache and clears the share.
+2. `takeShared` copies the files to the app's cache and clears the share.
    Web links shared along with an image are ignored and never fetched.
 3. The process screen runs the share preset. Picking another preset re-runs the
    same images with it and cancels the run in progress (between steps).
@@ -160,7 +160,8 @@ Skia can't decode HEIC, so photos it can't open are converted to PNG by
 `expo-image-manipulator`. OCR reads original files only for PNGs, because it
 ignores the EXIF rotation that Skia applies; other files are re-encoded first.
 
-On the web there is no text recognition and no incoming share.
+On the web there is no text recognition and no incoming share, so no text from
+recordings either.
 
 ## Look (step 4)
 
@@ -178,3 +179,30 @@ scripts/assets/icons.mjs   draws the app icon, splash and favicon (npm run icons
 - Buttons without text need a `label`, which screen readers read out.
 - Deleting a preset or provider takes a second tap (`ConfirmButton`).
 - `icons.mjs` writes over the images in `assets/`; change the script, not them.
+
+## Text from a screen recording (step 5)
+
+```
+src/recording/readRecording.ts   which frames to read, following the scroll (platform-free, tested)
+src/recording/match.ts           how far the page moved, from matching lines of text
+src/recording/assemble.ts        removes bars and repeats, joins lines into paragraphs
+src/platform/recording.ts        connects it to the native module
+src/ui/RecordingResult.tsx       progress, text, copy, share
+modules/omnistitch-text          openVideo, detectVideoTextLines, closeVideo
+```
+
+1. Read the first frame. Then jump ahead to when about 40% of a screen of new
+   text should be visible, judging by the scroll speed so far, and read again.
+2. Lines that appear in both frames tell how far the page moved, so every line
+   gets a place on the page. If two frames have nothing in common, look in
+   between, down to 40 ms.
+3. If that fails too, the text gets a `[…]` there and the user a warning.
+   Nothing is guessed.
+4. Lines that stay put while the page moves (status bar, title, tab bar) are
+   left out, with everything beyond them. A line read in several frames uses
+   the reading most of them agree on; half-hidden lines lose to whole ones.
+5. Wrapped lines become paragraphs. A new one starts at a bigger gap, a new
+   text size, or where the next word would still have fitted on the line.
+
+A different screen of up to 2.5 s at either end (stopping the recorder) is left
+out, and the user is told. It is kept if it shows the same title or tab bar. ML Kit's bundled model reads Latin script only.

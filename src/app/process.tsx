@@ -11,11 +11,12 @@ import { processImages, type OutputImage, type Progress } from '../run/processIm
 import type { SavedPreset } from '../settings/presets';
 import { useSettings } from '../settings/SettingsContext';
 import { Button, Chips, Notice, Screen, Section, Toast } from '../ui/components';
+import { RecordingResult } from '../ui/RecordingResult';
 import { makeStyles, useTheme } from '../ui/theme';
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Runs the share preset on the images in the inbox and offers the result. */
+/** Runs the share preset on the images in the inbox, or reads the text of a recording, and offers the result. */
 export default function Process() {
   const { settings, store } = useSettings();
   const item = useSyncExternalStore(inbox.subscribe, inbox.get, inbox.get);
@@ -37,15 +38,23 @@ export default function Process() {
   if (!item || item.status === 'error') {
     return (
       <Screen>
-        <Notice level={item ? 'error' : 'warning'}>{item ? `Couldn’t open the shared images: ${item.message}` : 'No images yet. Choose some, or share them to OmniStitch from another app.'}</Notice>
+        <Notice level={item ? 'error' : 'warning'}>{item ? `Couldn’t open what was shared: ${item.message}` : 'No images yet. Choose some, or share them to OmniStitch from another app.'}</Notice>
         <View style={s.below}>
           <Button title="Back to start" onPress={() => router.dismissTo('/')} />
         </View>
       </Screen>
     );
   }
+  const overlay = toast ? <Toast text={toast.text} /> : null;
+  if (item.status === 'ready' && item.kind === 'recording') {
+    return (
+      <Screen overlay={overlay}>
+        <RecordingResult key={`${item.id}:${attempt}`} uri={item.uris[0]} onRetry={() => setAttempt((n) => n + 1)} notify={notify} />
+      </Screen>
+    );
+  }
   return (
-    <Screen overlay={toast ? <Toast text={toast.text} /> : null}>
+    <Screen overlay={overlay}>
       <View style={s.presets}>
         <Chips options={settings.presets.map((p) => ({ value: p.id, label: p.name }))} value={preset.id} onChange={(id) => setChoice({ item: item.id, preset: id })} />
       </View>

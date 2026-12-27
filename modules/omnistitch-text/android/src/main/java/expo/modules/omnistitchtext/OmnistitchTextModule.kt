@@ -1,8 +1,10 @@
 package expo.modules.omnistitchtext
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import com.google.android.gms.tasks.Tasks
@@ -16,6 +18,8 @@ import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class DetectOptions : Record {
   /** Tiles are at most width * maxTileAspect tall so small text stays recognisable. */
@@ -29,7 +33,13 @@ class DetectOptions : Record {
 
 class ImageLoadException(uri: String) : CodedException("Could not load image at '$uri'")
 
+class VideoLoadException(uri: String, cause: Throwable?) : CodedException("Could not open the video at '$uri'", cause)
+
+class VideoClosedException : CodedException("This video is no longer open")
+
 class OmnistitchTextModule : Module() {
+  private val videos = ConcurrentHashMap<Int, MediaMetadataRetriever>()
+  private val nextVideo = AtomicInteger(1)
   private val recognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
   override fun definition() = ModuleDefinition {
@@ -40,10 +50,63 @@ class OmnistitchTextModule : Module() {
       detect(uri, options)
     }
 
+    AsyncFunction("openVideo") { uri: String ->
+      openVideo(uri)
+    }
+
+    // Text of the frame shown at a time, in upright frame pixels. Width and height are 0 when there is no frame.
+    AsyncFunction("detectVideoTextLines") { id: Int, timeMs: Double ->
+      val video = videos[id] ?: throw VideoClosedException()
+      val bitmap = video.getFrameAtTime((timeMs * 1000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST)
+      if (bitmap == null) {
+        mapOf("width" to 0, "height" to 0, "lines" to emptyList<Any>())
+      } else {
+        try {
+          mapOf("width" to bitmap.width, "height" to bitmap.height, "lines" to recognize(bitmap))
+        } finally {
+          bitmap.recycle()
+        }
+      }
+    }
+
+    AsyncFunction("closeVideo") { id: Int ->
+      videos.remove(id)?.release()
+    }
+
     OnDestroy {
+      for (id in videos.keys.toList()) videos.remove(id)?.release()
       recognizer.close()
     }
   }
+
+  private fun openVideo(uri: String): Map<String, Any> {
+    val context = appContext.reactContext ?: throw VideoLoadException(uri, null)
+    val video = MediaMetadataRetriever()
+    try {
+      if (uri.startsWith("content://") || uri.startsWith("file://")) video.setDataSource(context, Uri.parse(uri)) else video.setDataSource(uri)
+      val duration = video.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull() ?: throw VideoLoadException(uri, null)
+      val id = nextVideo.getAndIncrement()
+      videos[id] = video
+      return mapOf("id" to id, "durationMs" to duration)
+    } catch (e: Exception) {
+      video.release()
+      throw e as? CodedException ?: VideoLoadException(uri, e)
+    }
+  }
+
+  private fun recognize(bitmap: Bitmap): List<Map<String, Any>> =
+    Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0))).textBlocks.flatMap { it.lines }.mapNotNull { line ->
+      line.boundingBox?.let { box ->
+        mapOf(
+          "x" to box.left.toDouble(),
+          "y" to box.top.toDouble(),
+          "width" to box.width().toDouble(),
+          "height" to box.height().toDouble(),
+          "text" to line.text,
+          "confidence" to line.confidence.toDouble(),
+        )
+      }
+    }
 
   private fun open(uri: String): InputStream {
     val context = appContext.reactContext ?: throw ImageLoadException(uri)
@@ -77,26 +140,13 @@ class OmnistitchTextModule : Module() {
         val isLast = y0 + th >= h
         val bitmap = decoder.decodeRegion(Rect(0, y0, w, y0 + th), BitmapFactory.Options())
         try {
-          val result = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)))
-          for (block in result.textBlocks) {
-            for (line in block.lines) {
-              val box = line.boundingBox ?: continue
-              val y = (y0 + box.top).toDouble()
-              val cy = y + box.height() / 2.0
-              // Each line is owned by exactly one tile (centre outside the shared half of the overlap).
-              if (!isFirst && cy < y0 + overlapPx / 2.0) continue
-              if (!isLast && cy >= y0 + th - overlapPx / 2.0) continue
-              lines.add(
-                mapOf(
-                  "x" to box.left.toDouble(),
-                  "y" to y,
-                  "width" to box.width().toDouble(),
-                  "height" to box.height().toDouble(),
-                  "text" to line.text,
-                  "confidence" to (line.confidence.toDouble()),
-                ),
-              )
-            }
+          for (line in recognize(bitmap)) {
+            val y = y0 + (line["y"] as Double)
+            val cy = y + (line["height"] as Double) / 2.0
+            // Each line is owned by exactly one tile (centre outside the shared half of the overlap).
+            if (!isFirst && cy < y0 + overlapPx / 2.0) continue
+            if (!isLast && cy >= y0 + th - overlapPx / 2.0) continue
+            lines.add(line + ("y" to y))
           }
         } finally {
           bitmap.recycle()
