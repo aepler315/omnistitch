@@ -206,3 +206,9 @@ modules/omnistitch-text          openVideo, detectVideoTextLines, closeVideo
 
 A different screen of up to 2.5 s at either end (stopping the recorder) is left
 out, and the user is told. It is kept if it shows the same title or tab bar. ML Kit's bundled model reads Latin script only.
+
+Release builds shrink the Android code. ML Kit creates its parts by class name,
+so `modules/omnistitch-text/android/consumer-rules.pro` keeps their empty
+constructors. Without them every text recognition fails, and cutting images
+falls back to pixel analysis without saying so. Try text recognition in a
+release build after updating ML Kit, R8 or the Android Gradle plugin.
