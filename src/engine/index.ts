@@ -3,6 +3,7 @@ export * from './core/color';
 export * from './core/plan';
 export * from './core/raster';
 export * from './analysis/rowProfile';
+export * from './analysis/slabs';
 export * from './analysis/textGuard';
 export * from './analysis/cutLines';
 export * from './analysis/frameAnalysis';

@@ -38,6 +38,13 @@ TypeScript in tests). This keeps heavy pixel work native on the phone.
    against cut quality. `squarify` tries 1 to N columns and keeps the layout
    closest to the target aspect.
 
+5. **Solid slabs** (`analysis/slabs.ts`). `squarify` finds stretches of rows
+   and columns that are one plain colour from edge to edge, and hides as many
+   as it takes to reach the target aspect: rows when the layout is too tall,
+   columns when it is too wide. The biggest slabs shrink first. Text rows and
+   gradients are never slabs, and a gap wider than the line spacing stays, so
+   paragraphs still stand out. Turn it off with `hideSolid`.
+
 If OCR isn't available (Expo Go, web), the engine still works from the row
 profile alone. The sample tests show that is enough for ordinary pages, and OCR
 covers text over pictures and gradients.
@@ -46,7 +53,7 @@ covers text over pictures and gradients.
 
 | id | what it does |
 | --- | --- |
-| `squarify` | Slice tall (or wide) screenshots at safe spots and pack slices side by side, near square. Consecutive same-width screenshots become one strip. |
+| `squarify` | Slice tall (or wide) screenshots at safe spots and pack slices side by side, near square. Consecutive same-width screenshots become one strip. Hides solid slabs as needed. |
 | `stitch` | Combine several images, order kept, near square (justified rows/columns, grid, one row, one column). Never upscales by default. |
 | `slice` | Split into separate images by count, max height, or max height/width. |
 | `collapseWhitespace` | Shorten large empty gaps of page background. |

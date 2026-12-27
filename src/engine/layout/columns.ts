@@ -11,6 +11,11 @@ export interface StripPiece {
   height: number;
   /** y of the piece's first row in strip coordinates. */
   offset: number;
+  /** Top-left corner to read from in the input. Default 0, 0. */
+  srcX?: number;
+  srcY?: number;
+  /** Left edge in the column. Default: centred. */
+  x?: number;
 }
 
 export interface ColumnsLayoutOptions {
@@ -21,7 +26,7 @@ export interface ColumnsLayoutOptions {
 }
 
 export function stripWidth(pieces: StripPiece[]): number {
-  return Math.max(...pieces.map((p) => p.width));
+  return Math.max(...pieces.map((p) => (p.x ?? 0) + p.width));
 }
 
 export function columnsSize(stripW: number, heights: number[], o: Pick<ColumnsLayoutOptions, 'gutter' | 'margin'>) {
@@ -49,10 +54,10 @@ export function buildColumnsPlan(pieces: StripPiece[], cuts: number[], o: Column
       const s = Math.max(a, p.offset);
       const e = Math.min(b, p.offset + p.height);
       if (e <= s) continue;
-      const x = colX + Math.floor((W - p.width) / 2);
+      const x = colX + (p.x ?? Math.floor((W - p.width) / 2));
       blits.push({
         input: p.input,
-        src: { x: 0, y: s - p.offset, width: p.width, height: e - s },
+        src: { x: p.srcX ?? 0, y: (p.srcY ?? 0) + s - p.offset, width: p.width, height: e - s },
         dst: { x, y: o.margin + (s - a), width: p.width, height: e - s },
       });
     }

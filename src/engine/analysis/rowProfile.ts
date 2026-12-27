@@ -32,9 +32,16 @@ export interface RowProfile {
   blank: Uint8Array;
   /** Rows with very little content: still acceptable to cut through. */
   softBlank: Uint8Array;
+  /** Rows of one plain colour. Stricter than `blank`: closer colours, and thin vertical lines count as content unless a pixel wide. */
+  solid: Uint8Array;
+  /** Pixels per column that differ from their row's background. Undefined when joined images differ in width. */
+  columnInk?: Uint32Array;
   /** Most common background colours of blank rows, most frequent first. */
   pageBackgrounds: Rgba[];
 }
+
+/** Allows for JPEG/WebP noise, but not for faint content. */
+const SOLID_TOLERANCE = 12;
 
 export function pack([r, g, b, a]: Rgba): number {
   return ((r << 24) | (g << 16) | (b << 8) | a) >>> 0;
@@ -50,6 +57,9 @@ export function computeRowProfile(img: RgbaImage, opts: RowProfileOptions = {}):
   const longRun = opts.longRun ?? Math.max(120, Math.round(0.3 * W));
   const flags = new Uint8Array(W * H);
   const bg = new Uint32Array(H);
+  const solid = new Uint8Array(H);
+  const columnInk = new Uint32Array(W);
+  const strictMax = Math.max(1, Math.floor(0.002 * W));
 
   for (let y = 0; y < H; y++) {
     const row = y * W * 4;
@@ -89,6 +99,7 @@ export function computeRowProfile(img: RgbaImage, opts: RowProfileOptions = {}):
     a = Math.round(a / n);
     bg[y] = pack([r, g, b, a]);
     const fo = y * W;
+    let marks = 0;
     for (let x = 0; x < W; x++) {
       const o = row + x * 4;
       const d = Math.max(
@@ -98,7 +109,12 @@ export function computeRowProfile(img: RgbaImage, opts: RowProfileOptions = {}):
         Math.abs(data[o + 3] - a),
       );
       if (d > tol) flags[fo + x] = 1;
+      if (d > SOLID_TOLERANCE) {
+        marks++;
+        columnInk[x]++;
+      }
     }
+    solid[y] = marks <= strictMax ? 1 : 0;
   }
 
   // Remove thin long vertical runs (borders, scrollbars). Mark long runs first, then
@@ -141,7 +157,6 @@ export function computeRowProfile(img: RgbaImage, opts: RowProfileOptions = {}):
   const ink = new Float32Array(H);
   const blank = new Uint8Array(H);
   const softBlank = new Uint8Array(H);
-  const strictMax = Math.max(1, Math.floor(0.002 * W));
   const softMax = Math.max(2, Math.floor(0.012 * W));
   for (let y = 0; y < H; y++) {
     let c = 0;
@@ -166,7 +181,7 @@ export function computeRowProfile(img: RgbaImage, opts: RowProfileOptions = {}):
     .map(([c]) => unpack(c));
   if (pageBackgrounds.length === 0) pageBackgrounds.push(unpack(bg[Math.floor(H / 2)] ?? 0xffffffff));
 
-  return { width: W, height: H, inkCount, ink, bg, blank, softBlank, pageBackgrounds };
+  return { width: W, height: H, inkCount, ink, bg, blank, softBlank, solid, columnInk, pageBackgrounds };
 }
 
 /** Concatenate profiles of images stacked vertically (same width assumed for scale). */
@@ -180,8 +195,13 @@ export function concatProfiles(profiles: RowProfile[]): RowProfile {
     bg: new Uint32Array(H),
     blank: new Uint8Array(H),
     softBlank: new Uint8Array(H),
+    solid: new Uint8Array(H),
     pageBackgrounds: [],
   };
+  if (profiles.every((p) => p.columnInk && p.width === out.width)) {
+    out.columnInk = new Uint32Array(out.width);
+    for (const p of profiles) p.columnInk!.forEach((n, x) => (out.columnInk![x] += n));
+  }
   let off = 0;
   const seen = new Set<number>();
   for (const p of profiles) {
@@ -190,6 +210,7 @@ export function concatProfiles(profiles: RowProfile[]): RowProfile {
     out.bg.set(p.bg, off);
     out.blank.set(p.blank, off);
     out.softBlank.set(p.softBlank, off);
+    out.solid.set(p.solid, off);
     off += p.height;
     for (const c of p.pageBackgrounds) {
       const k = pack(c);
