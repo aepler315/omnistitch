@@ -1,12 +1,12 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Linking, ScrollView, Text } from 'react-native';
+import { Linking, View } from 'react-native';
 import type { ImageFormat } from '../../engine/core/types';
 import { ALL_FORMATS, type ProviderLimits, type ProviderProfile } from '../../engine/providers';
 import { builtinProviders, limitFields, type LimitField } from '../../settings/builtinProviders';
 import { newId } from '../../settings/presets';
 import { useSettings } from '../../settings/SettingsContext';
-import { Button, Chips, colors, Field, NumberField, Row, screen, Section, TextField, Toggle } from '../../ui/components';
+import { Button, Chips, ConfirmButton, Field, HeaderButton, NumberField, Row, Screen, Section, TextField, Toggle } from '../../ui/components';
 
 const groups: { key: LimitField['group']; title: string; footer: string }[] = [
   { key: 'hard', title: 'Limits', footer: 'The provider rejects images over these. Leave blank for no limit.' },
@@ -37,8 +37,8 @@ export default function ProviderEditor() {
   };
 
   return (
-    <ScrollView style={screen.scroll} contentContainerStyle={screen.content} keyboardShouldPersistTaps="handled">
-      <Stack.Screen options={{ title: isNew ? 'New provider' : draft.name || 'Provider' }} />
+    <Screen>
+      <Stack.Screen options={{ title: isNew ? 'New provider' : draft.name || 'Provider', headerRight: () => <HeaderButton title="Save" onPress={save} /> }} />
       <Section>
         <Field label="Name">
           <TextField value={draft.name} onChange={(name) => setDraft((d) => ({ ...d, name }))} placeholder="e.g. My local model" />
@@ -71,7 +71,7 @@ export default function ProviderEditor() {
                 <Row
                   label="Sizes count base64 text"
                   detail="Most APIs measure the encoded upload, about a third bigger than the file."
-                  right={<Toggle value={draft.limits.bytesAreBase64 === true} onChange={(v) => setLimit('bytesAreBase64', v || undefined)} />}
+                  right={<Toggle label="Sizes count base64 text" value={draft.limits.bytesAreBase64 === true} onChange={(v) => setLimit('bytesAreBase64', v || undefined)} />}
                 />
                 <Field label="Accepted formats" last>
                   <Chips
@@ -86,24 +86,20 @@ export default function ProviderEditor() {
         );
       })}
 
-      {draft.source ? (
-        <Text style={{ color: colors.accent, marginHorizontal: 12, marginBottom: 12 }} onPress={() => Linking.openURL(draft.source!)}>
-          Where these limits come from
-        </Text>
-      ) : null}
-
-      <Button title="Save" onPress={save} />
-      {builtin ? <Button title="Restore built-in limits" kind="plain" onPress={() => setDraft(JSON.parse(JSON.stringify(builtin)))} /> : null}
-      {!isNew && !builtin ? (
-        <Button
-          title="Delete provider"
-          kind="danger"
-          onPress={() => {
-            store.removeProvider(draft.id);
-            router.back();
-          }}
-        />
-      ) : null}
-    </ScrollView>
+      <View style={{ gap: 10 }}>
+        {draft.source ? <Button title="See where these limits come from" kind="plain" onPress={() => Linking.openURL(draft.source!)} /> : null}
+        {builtin ? <Button title="Restore built-in limits" kind="plain" onPress={() => setDraft(JSON.parse(JSON.stringify(builtin)))} /> : null}
+        {!isNew && !builtin ? (
+          <ConfirmButton
+            title="Delete provider"
+            confirm="Tap again to delete"
+            onConfirm={() => {
+              store.removeProvider(draft.id);
+              router.back();
+            }}
+          />
+        ) : null}
+      </View>
+    </Screen>
   );
 }

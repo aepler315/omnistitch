@@ -1,7 +1,7 @@
 /** Renders an editor for each of a tool's parameters, driven by its ParamSpecs. */
 import type { ProviderProfile } from '../engine/providers';
 import type { ParamSpec, Tool } from '../engine/tools/types';
-import { Chips, Field, NumberField, TextField, Toggle } from './components';
+import { Chips, Field, NumberField, Row, TextField, Toggle } from './components';
 
 export function ParamEditor({
   tool,
@@ -19,11 +19,18 @@ export function ParamEditor({
   const set = (key: string, v: unknown) => onChange({ ...params, [key]: v });
   return (
     <>
-      {tool.params.map((spec, i) => (
-        <Field key={spec.key} label={spec.label} help={spec.description} last={i === tool.params.length - 1}>
-          <ParamInput spec={spec} value={params[spec.key]} onChange={(v) => set(spec.key, v)} providers={providers} defaultProviderName={defaultProviderName} />
-        </Field>
-      ))}
+      {tool.params.map((spec, i) => {
+        const last = i === tool.params.length - 1;
+        if (spec.type === 'boolean') {
+          const on = (params[spec.key] ?? spec.default) === true;
+          return <Row key={spec.key} label={spec.label} detail={spec.description} right={<Toggle label={spec.label} value={on} onChange={(v) => set(spec.key, v)} />} last={last} />;
+        }
+        return (
+          <Field key={spec.key} label={spec.label} help={spec.description} last={last}>
+            <ParamInput spec={spec} value={params[spec.key]} onChange={(v) => set(spec.key, v)} providers={providers} defaultProviderName={defaultProviderName} />
+          </Field>
+        );
+      })}
     </>
   );
 }
@@ -42,8 +49,6 @@ function ParamInput({
   defaultProviderName: string;
 }) {
   switch (spec.type) {
-    case 'boolean':
-      return <Toggle value={(value ?? spec.default) === true} onChange={onChange} />;
     case 'enum':
       return <Chips options={spec.options ?? []} value={String(value ?? spec.default)} onChange={onChange} />;
     case 'provider':

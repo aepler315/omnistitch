@@ -53,6 +53,7 @@ export async function copyImage(image: OutputImage): Promise<void> {
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': toPng(blobOf(image)) })]);
 }
 
+export const savedMessage = 'Downloaded';
 export const saveLabel = 'Download';
 
 export async function saveImages(images: OutputImage[]): Promise<boolean> {
